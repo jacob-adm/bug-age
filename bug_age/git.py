@@ -44,6 +44,12 @@ def revision(value):
     return value
 
 
+def require_full_history(repo):
+    """Refuse a shallow clone: its history is cut, so its boundary commit would look like an introducer."""
+    if trim(git(repo, ["rev-parse", "--is-shallow-repository"])) == "true":
+        raise GitError(f"{repo} is a shallow clone; fetch its full history first (git fetch --unshallow)")
+
+
 def git(repo, args):
     """Run `git -C repo args` and return stdout as text (invalid UTF-8 replaced, as Rust's from_utf8_lossy)."""
     return run(repo, args).stdout.decode("utf-8", "replace")

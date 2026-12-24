@@ -102,3 +102,24 @@ class OptionLikeRevisions(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShallowClone(unittest.TestCase):
+    """A shallow clone's cut history would make its boundary commit look like an introducer."""
+
+    def test_catalog_and_szz_refuse_a_shallow_clone(self):
+        r = SyntheticRepo()
+        d = Path(tempfile.mkdtemp(prefix="bug-age-shallow-"))
+        try:
+            full = d / "catalog.json"
+            cli("catalog", "--repo", r.dir, "--path", "core", "--out", full)
+            run_git(d, ["clone", "-q", "--depth", "2", f"file://{r.dir}", "clone"], "2025-01-01T00:00:00Z")
+            out = cli("catalog", "--repo", d / "clone", "--path", "core", check=False)
+            self.assertEqual(out.returncode, 1, out.stderr)
+            self.assertIn("shallow", out.stderr)
+            out = cli("szz", "--repo", d / "clone", "--catalog", full, check=False)
+            self.assertEqual(out.returncode, 1, out.stderr)
+            self.assertIn("shallow", out.stderr)
+        finally:
+            r.cleanup()
+            shutil.rmtree(d, ignore_errors=True)
