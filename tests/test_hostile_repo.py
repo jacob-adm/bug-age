@@ -1,0 +1,104 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""catalog and szz against repositories and inputs that try to steer git."""
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from bug_age.szz import removed_ranges
+from helpers import SyntheticRepo, cli, cli_json, commit, run_git
+
+
+class RepoConfig(unittest.TestCase):
+    """A repository's own config must not run commands or change what szz reads."""
+
+    def setUp(self):
+        self.r = SyntheticRepo()
+        self.tmp = Path(tempfile.mkdtemp(prefix="bug-age-hostile-"))
+
+    def tearDown(self):
+        self.r.cleanup()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def script(self, name):
+        """An executable that leaves a marker file when run and passes its input through."""
+        path = self.tmp / name
+        path.write_text(f"#!/bin/sh\ntouch '{self.tmp / (name + '.ran')}'\ncat \"$1\" 2>/dev/null\n", encoding="utf-8")
+        path.chmod(0o755)
+        return str(path)
+
+    def test_szz_runs_no_textconv_or_external_diff_from_the_repository(self):
+        """diff.external, a textconv driver and diff.noprefix in .git/config change nothing and run nothing."""
+        d = self.r.dir
+        (d / ".git" / "info").mkdir(exist_ok=True)
+        (d / ".git" / "info" / "attributes").write_text("*.rs diff=rx\n", encoding="utf-8")
+        run_git(d, ["config", "diff.rx.textconv", self.script("textconv")], "2025-01-01T00:00:00Z")
+        run_git(d, ["config", "diff.external", self.script("external")], "2025-01-01T00:00:00Z")
+        run_git(d, ["config", "diff.noprefix", "true"], "2025-01-01T00:00:00Z")
+        cat = self.tmp / "catalog.json"
+        cli("catalog", "--repo", d, "--path", "core", "--out", cat)
+        bug = cli_json("szz", "--repo", d, "--catalog", cat)["bugs"][0]
+        self.assertEqual(sorted(p.name for p in self.tmp.glob("*.ran")), [])
+        self.assertEqual([n["sha"] for n in bug["nominees"]], [self.r.intro])
+
+
+class QuotedNames(unittest.TestCase):
+    """File names git quotes in a diff header are still blamed."""
+
+    def test_names_with_spaces_quotes_tabs_and_non_ascii_are_blamed(self):
+        for name in ("with space.rs", "café.rs", 'q"x.rs', "tab\tx.rs"):
+            with self.subTest(name=name):
+                d = Path(tempfile.mkdtemp(prefix="bug-age-names-"))
+                try:
+                    run_git(d, ["init", "-q"], "2025-01-01T00:00:00Z")
+                    intro = commit(d, f"src/{name}", "fn a() {\n    1\n}\n", "add a", "2025-01-01T00:00:00Z")
+                    commit(d, f"src/{name}", "fn a() {\n    2\n}\n", "fix wrong value", "2025-01-02T00:00:00Z")
+                    cli("catalog", "--repo", d, "--path", "src", "--out", d / "catalog.json")
+                    bug = cli_json("szz", "--repo", d, "--catalog", d / "catalog.json")["bugs"][0]
+                    self.assertEqual(bug["blamed_files"], [f"src/{name}"])
+                    self.assertEqual([n["sha"] for n in bug["nominees"]], [intro])
+                finally:
+                    shutil.rmtree(d, ignore_errors=True)
+
+    def test_a_removed_line_that_reads_like_a_file_header_is_content(self):
+        """With -U0 a removed line '-- a/x' shows as '--- a/x'; it does not switch files."""
+        diff = ("--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1,2 +1,0 @@\n--- a/src/gone.rs\n-x\n"
+                "@@ -9 +7 @@\n-y\n+z\n")
+        self.assertEqual(removed_ranges(diff, "src"), [("src/lib.rs", 1, 2), ("src/lib.rs", 9, 1)])
+
+
+class OptionLikeRevisions(unittest.TestCase):
+    """A revision that starts with '-' would be read by git as an option."""
+
+    def setUp(self):
+        self.r = SyntheticRepo()
+        self.target = self.r.dir / "written-by-git"
+
+    def tearDown(self):
+        self.r.cleanup()
+
+    def test_catalog_refuses_an_option_as_head(self):
+        out = cli("catalog", "--repo", self.r.dir, "--path", "core", "--head", f"--output={self.target}", check=False)
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertFalse(self.target.exists())
+
+    def test_szz_refuses_catalog_entries_that_are_not_commit_ids(self):
+        cat = json.loads(cli("catalog", "--repo", self.r.dir, "--path", "core").stdout)
+        cat["fixes"][0]["parents"] = [f"--output={self.target}"]
+        path = self.r.dir / "catalog.json"
+        path.write_text(json.dumps(cat), encoding="utf-8")
+        out = cli("szz", "--repo", self.r.dir, "--catalog", path, check=False)
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertFalse(self.target.exists())
+
+    def test_szz_refuses_an_option_as_release_tag_glob(self):
+        cat = self.r.dir / "catalog.json"
+        cli("catalog", "--repo", self.r.dir, "--path", "core", "--out", cat)
+        out = cli("szz", "--repo", self.r.dir, "--catalog", cat, "--release-tags", "--points-at=HEAD", check=False)
+        self.assertEqual(out.returncode, 1, out.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

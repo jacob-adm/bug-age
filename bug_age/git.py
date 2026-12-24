@@ -37,6 +37,13 @@ def run(repo, args, check=True, stdin=None):
     return out
 
 
+def revision(value):
+    """`value` as a revision argument: one starting with '-' would be read by git as an option."""
+    if value.startswith("-"):
+        raise GitError(f"not a revision: {value!r}")
+    return value
+
+
 def git(repo, args):
     """Run `git -C repo args` and return stdout as text (invalid UTF-8 replaced, as Rust's from_utf8_lossy)."""
     return run(repo, args).stdout.decode("utf-8", "replace")
