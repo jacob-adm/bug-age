@@ -51,3 +51,10 @@ regression test whose nominee changed was probed again (A-check). Rust is unchan
 
 2.2.2 changes no measurement. The README gains an Install section, and the package metadata lists
 the documentation and issue tracker, so the PyPI page links back to the repository.
+
+2.3.0 refuses a shallow clone. `catalog` and `szz` exit 1 on one and say to fetch the full history:
+on a shallow clone blame stops at the oldest fetched commit, and `szz` named that commit although
+it never touched the file. Two more causes of a wrong result are fixed. Settings in the analysed
+repository's git config could change the diff `szz` reads or run a command, and changed files whose
+names hold a space, a quote, a tab or a character outside ASCII were skipped. A revision or other
+value that starts with `-` is refused. The four example runs' numbers are unchanged.
