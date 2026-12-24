@@ -7,7 +7,8 @@ code runs and what it can reach.
 ## What each part does
 
 - **catalog, szz, bundle, explorer, mcp** run only git and read files. They never run the analysed
-  repository's code.
+  repository's code, and git may not fetch, because that can run commands the repository's config
+  names. A partial clone (`git clone --filter`) needs `git fetch --refetch --no-filter` first.
 - **Method B with `--runner local`** runs the repository's build and test commands **on your
   machine, as you**, in a git worktree under `--scratch`. It is not isolated. Use it only for
   repositories you would build yourself. The worktree is removed when the sweep or probe ends,
