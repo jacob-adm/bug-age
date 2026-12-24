@@ -57,4 +57,6 @@ on a shallow clone blame stops at the oldest fetched commit, and `szz` named tha
 it never touched the file. Two more causes of a wrong result are fixed. Settings in the analysed
 repository's git config could change the diff `szz` reads or run a command, and changed files whose
 names hold a space, a quote, a tab or a character outside ASCII were skipped. A revision or other
-value that starts with `-` is refused. The four example runs' numbers are unchanged.
+value that starts with `-` is refused. git may no longer fetch, because in a partial clone that can
+run a command the repository's config names; a partial clone with an object missing exits 1 and
+needs `git fetch --refetch --no-filter` first. The four example runs' numbers are unchanged.

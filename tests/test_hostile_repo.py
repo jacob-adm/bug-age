@@ -3,12 +3,14 @@
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
+from bug_age.git import GitError, run as git_run
 from bug_age.szz import removed_ranges
-from helpers import SyntheticRepo, cli, cli_json, commit, run_git
+from helpers import SyntheticRepo, clean_env, cli, cli_json, commit, run_git
 
 
 class RepoConfig(unittest.TestCase):
@@ -42,6 +44,27 @@ class RepoConfig(unittest.TestCase):
         bug = cli_json("szz", "--repo", d, "--catalog", cat)["bugs"][0]
         self.assertEqual(sorted(p.name for p in self.tmp.glob("*.ran")), [])
         self.assertEqual([n["sha"] for n in bug["nominees"]], [self.r.intro])
+
+    def test_a_missing_object_is_not_fetched(self):
+        """In a partial clone git would run the remote's uploadpack command to fetch it."""
+        d = self.r.dir
+        cat = self.tmp / "catalog.json"
+        cli("catalog", "--repo", d, "--path", "core", "--out", cat)
+        listed = subprocess.run(["git", "-C", str(d), "ls-tree", "-r", "HEAD"], env=clean_env(), check=True,
+                                capture_output=True, text=True).stdout
+        for key, value in [("core.repositoryformatversion", "1"), ("extensions.partialClone", "o"),
+                           ("remote.o.promisor", "true"), ("remote.o.url", str(self.tmp / "none")),
+                           ("remote.o.uploadpack", self.script("uploadpack"))]:
+            run_git(d, ["config", key, value], "2025-01-01T00:00:00Z")
+        for oid in {line.split()[2] for line in listed.splitlines()}:
+            (d / ".git" / "objects" / oid[:2] / oid[2:]).unlink(missing_ok=True)
+        out = cli("szz", "--repo", d, "--catalog", cat, check=False)
+        self.assertEqual(sorted(p.name for p in self.tmp.glob("*.ran")), [])
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertIn("partial clone", out.stderr)
+        # A check that allows failure must not read this as "the file is not there".
+        with self.assertRaisesRegex(GitError, "partial clone"):
+            git_run(d, ["cat-file", "-e", "HEAD:" + listed.splitlines()[0].split("\t")[1]], check=False)
 
 
 class QuotedNames(unittest.TestCase):
