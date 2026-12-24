@@ -11,7 +11,7 @@ import re
 
 from . import profiles
 from ._compat import split_whitespace, trim
-from .git import git
+from .git import git, require_full_history, revision
 
 # A subject is a fix candidate when it says fix/fixes/fixed/fixing, bug(s) or hotfix as a word.
 INCLUDE = r"(?i)\b(fix(e[sd]|ing)?|bugs?|hotfix)\b"
@@ -56,7 +56,8 @@ def build(repo, head, path, profile="rust"):
     """Scan first-parent history of `head` touching `path`; return the catalog as a dict.
 
     A non-rust catalog records its profile, so Method A blames that language's files."""
-    log = git(repo, ["log", "--first-parent", "--format=%H%x1f%P%x1f%cs%x1f%s%x1e", head, "--", path])
+    require_full_history(repo)
+    log = git(repo, ["log", "--first-parent", "--format=%H%x1f%P%x1f%cs%x1f%s%x1e", revision(head), "--", path])
     fixes, excluded, scanned = [], [], 0
     for rec in (trim(r) for r in log.split("\x1e")):
         if not rec:

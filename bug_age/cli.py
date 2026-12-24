@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, bundle, catalog, explorer, mcp, profiles, schema, szz
+from .git import require_full_history
 from ._compat import dumps, get, lines, loads
 
 USAGE = """usage: bug-age [--version | --help]
@@ -144,6 +145,7 @@ def cmd_catalog(f):
 def cmd_szz(f):
     """`szz`: Method A for every catalogued fix."""
     repo = Path(need(f, "repo"))
+    require_full_history(repo)
     cat = read_json(need(f, "catalog"))
     path = get(cat, "path")
     if not isinstance(path, str):

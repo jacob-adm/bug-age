@@ -18,7 +18,7 @@ from pathlib import Path
 
 from . import __version__
 from ._compat import dumps, lines, trim
-from .git import GitError, git
+from .git import GitError, git, revision
 from .runner import DEBUG, FAIL, FLAKY, PASS, TIMED_OUT, UNTESTABLE, Docker, Local, PythonDocker, RunnerError, Spec
 
 SKIP_RADIUS = 2      # how far either side of a midpoint to look for a testable commit
@@ -142,10 +142,10 @@ class Probe:
 
 def commit_range(spec, fix, start):
     """First-parent commits from `start` (default: the root) to `fix`, oldest first."""
-    every = lines(git(spec.repo, ["rev-list", "--first-parent", "--reverse", fix]))
+    every = lines(git(spec.repo, ["rev-list", "--first-parent", "--reverse", revision(fix)]))
     if start is None:
         return every
-    s = trim(git(spec.repo, ["rev-parse", start]))
+    s = trim(git(spec.repo, ["rev-parse", revision(start)]))
     if s not in every:
         raise RuntimeError(f"start {s} is not on the first-parent chain of {fix}")
     return every[every.index(s):]
@@ -417,7 +417,7 @@ def cmd_probe(f):
     results = []
     try:
         for c in commits:
-            sha = trim(git(spec.repo, ["rev-parse", c]))
+            sha = trim(git(spec.repo, ["rev-parse", revision(c)]))
             r = evaluate(runner, spec, sha, spec.repeats)
             print(f"probe: {sha[:10]} {DEBUG[r['outcome']]} ({r['reason']})", file=sys.stderr)
             results.append(r)
