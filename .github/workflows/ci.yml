@@ -1,5 +1,5 @@
 # Continuous integration: every pull request and every push to main.
-# The job names below are the required status checks on main.
+# On main the jobs for x86-64 Linux and macOS are required status checks, by the names below.
 name: ci
 
 on:
