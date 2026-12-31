@@ -10,7 +10,7 @@ for d in sorted((a / "repros").iterdir()):
     fa, fb = d / "sweep.json", b / "repros" / d.name / "sweep.json"
     if not fb.is_file():
         print(f"{d.name}: MISSING in {b}"); same = False; continue
-    ra, rb = json.loads(fa.read_text()), json.loads(fb.read_text())
+    ra, rb = json.loads(fa.read_text(encoding="utf-8")), json.loads(fb.read_text(encoding="utf-8"))
     ok = (ra["verdict"], ra["first_failing"]) == (rb["verdict"], rb["first_failing"])
     same &= ok
     print(f"{d.name}: {'SAME' if ok else 'DIFF'} {ra['verdict']}/{(ra['first_failing'] or '')[:10]} vs "

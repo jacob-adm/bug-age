@@ -13,17 +13,19 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from helpers import ROOT, SyntheticRepo, clean_env, cli
+from helpers import ROOT, SyntheticRepo, clean_env, cli, install_program
 
 GOLDEN = ROOT / "tests" / "fixtures" / "docker" / "rust-probe.txt"
 
-FAKE_DOCKER = """#!/bin/sh
+FAKE_DOCKER = """import os, sys
 # Records its arguments, one per line, then a separator; succeeds. Only `run -i` is sent data
 # (a tar stream), so only it reads stdin: other calls may inherit a stdin that never closes.
-for a in "$@"; do printf '%s\\n' "$a"; done >> "$BUG_AGE_DOCKER_TRACE"
-printf -- '--\\n' >> "$BUG_AGE_DOCKER_TRACE"
-if [ "$1 $2" = "run -i" ]; then cat > /dev/null; fi
-exit 0
+trace, args = os.environ["BUG_AGE_DOCKER_TRACE"], sys.argv[1:]
+with open(trace, "a", encoding="utf-8", newline="\\n") as f:
+    f.write("".join(a + "\\n" for a in args) + "--\\n")
+if args[:2] == ["run", "-i"]:
+    while sys.stdin.buffer.read(65536):
+        pass
 """
 
 FAKE_TIME_TRAVEL = """import sys, pathlib
@@ -42,12 +44,11 @@ class RustDockerCommands(unittest.TestCase):
         d = Path(tempfile.mkdtemp(prefix="bug-age-dockertrace-"))
         self.addCleanup(shutil.rmtree, d, True)
         (d / "bin").mkdir()
-        (d / "bin" / "docker").write_text(FAKE_DOCKER)
-        (d / "bin" / "docker").chmod(0o755)
-        (d / "tt.py").write_text(FAKE_TIME_TRAVEL)
+        install_program(d / "bin", "docker", FAKE_DOCKER)
+        (d / "tt.py").write_text(FAKE_TIME_TRAVEL, encoding="utf-8", newline="\n")
         overlay = d / "overlay" / "tests"
         overlay.mkdir(parents=True)
-        (overlay / "bugage_repro.rs").write_text("#[test]\nfn repro() {}\n")
+        (overlay / "bugage_repro.rs").write_text("#[test]\nfn repro() {}\n", encoding="utf-8", newline="\n")
         trace = d / "trace.txt"
         env = dict(clean_env(), PATH=f"{d / 'bin'}{os.pathsep}{os.environ['PATH']}", BUG_AGE_DOCKER_TRACE=str(trace))
         parts = []
@@ -61,16 +62,16 @@ class RustDockerCommands(unittest.TestCase):
                 for s in r["steps"]:
                     s["seconds"] = 0
             parts.append(f"== {name}: report\n{json.dumps(report, indent=1, sort_keys=True)}\n== {name}: docker\n"
-                         + trace.read_text())
-            trace.write_text("")
+                         + trace.read_text(encoding="utf-8"))
+            trace.write_text("", encoding="utf-8", newline="\n")
         text = "".join(parts)
         text = text.replace(str(repo.dir), "<repo>").replace(str(d), "<tmp>").replace(repo.intro, "<intro>") \
             .replace(repo.fix, "<fix>").replace(repo.intro[:12], "<intro12>").replace(repo.fix[:12], "<fix12>")
         text = re.sub(r"bugage-step-[0-9a-f]{12}", "bugage-step-<id>", text)
         if os.environ.get("BUG_AGE_WRITE_GOLDEN") == "1":
             GOLDEN.parent.mkdir(parents=True, exist_ok=True)
-            GOLDEN.write_text(text)
-        self.assertEqual(text, GOLDEN.read_text())
+            GOLDEN.write_text(text, encoding="utf-8", newline="\n")
+        self.assertEqual(text, GOLDEN.read_text(encoding="utf-8"))
 
 
 class PythonDockerCommands(unittest.TestCase):
@@ -88,11 +89,10 @@ class PythonDockerCommands(unittest.TestCase):
         second = commit(repo, "pyproject.toml", '[project]\nname = "calc"\nrequires-python = ">=3.11"\n', "require 3.11",
                         "2021-12-01T00:00:00Z")
         (d / "bin").mkdir()
-        (d / "bin" / "docker").write_text(FAKE_DOCKER)
-        (d / "bin" / "docker").chmod(0o755)
+        install_program(d / "bin", "docker", FAKE_DOCKER)
         overlay = d / "overlay" / "tests"
         overlay.mkdir(parents=True)
-        (overlay / "bugage_repro_test.py").write_text("def test_x():\n    pass\n")
+        (overlay / "bugage_repro_test.py").write_text("def test_x():\n    pass\n", encoding="utf-8", newline="\n")
         trace = d / "trace.txt"
         env = dict(clean_env(), PATH=f"{d / 'bin'}{os.pathsep}{os.environ['PATH']}", BUG_AGE_DOCKER_TRACE=str(trace))
         out = cli("probe", "--profile", "python", "--repo", repo, "--path", ".", "--commits", f"{first},{second}",
@@ -103,15 +103,15 @@ class PythonDockerCommands(unittest.TestCase):
         for r in report["results"]:
             for s in r["steps"]:
                 s["seconds"] = 0
-        text = f"== report\n{json.dumps(report, indent=1, sort_keys=True)}\n== docker\n{trace.read_text()}"
+        text = f"== report\n{json.dumps(report, indent=1, sort_keys=True)}\n== docker\n{trace.read_text(encoding='utf-8')}"
         text = text.replace(str(d), "<tmp>").replace(first, "<first>").replace(second, "<second>") \
             .replace(first[:12], "<first12>").replace(second[:12], "<second12>")
         text = re.sub(r"bugage-step-[0-9a-f]{12}", "bugage-step-<id>", text)
         text = re.sub(r"bug-age-python:(3\.\d+)-[0-9a-f]{12}", r"bug-age-python:\1-<recipe>", text)
         golden = GOLDEN.with_name("python-probe.txt")
         if os.environ.get("BUG_AGE_WRITE_GOLDEN") == "1":
-            golden.write_text(text)
-        self.assertEqual(text, golden.read_text())
+            golden.write_text(text, encoding="utf-8", newline="\n")
+        self.assertEqual(text, golden.read_text(encoding="utf-8"))
 
 
 class SourceReset(unittest.TestCase):
@@ -124,21 +124,21 @@ class SourceReset(unittest.TestCase):
         d = Path(tempfile.mkdtemp(prefix="bug-age-reset-"))
         self.addCleanup(shutil.rmtree, d, True)
         (d / "bin").mkdir()
-        refusing = FAKE_DOCKER.replace("exit 0\n", f"""if [ "$1 $2" = "volume rm" ]; then
-  n=$(cat "$BUG_AGE_DOCKER_TRACE.rm" 2>/dev/null || echo 0); echo $((n + 1)) > "$BUG_AGE_DOCKER_TRACE.rm"
-  [ "$n" -lt {fail_removals} ] && {{ echo "volume is in use" >&2; exit 1; }}
-fi
-exit 0
+        install_program(d / "bin", "docker", FAKE_DOCKER + f"""
+if args[:2] == ["volume", "rm"]:
+    n = int(open(trace + ".rm").read()) if os.path.exists(trace + ".rm") else 0
+    with open(trace + ".rm", "w") as f:
+        f.write(str(n + 1))
+    if n < {fail_removals}:
+        sys.exit("volume is in use")
 """)
-        (d / "bin" / "docker").write_text(refusing)
-        (d / "bin" / "docker").chmod(0o755)
         (d / "overlay" / "tests").mkdir(parents=True)
-        (d / "overlay" / "tests" / "bugage_repro.rs").write_text("#[test]\nfn repro() {}\n")
+        (d / "overlay" / "tests" / "bugage_repro.rs").write_text("#[test]\nfn repro() {}\n", encoding="utf-8", newline="\n")
         env = dict(clean_env(), PATH=f"{d / 'bin'}{os.pathsep}{os.environ['PATH']}", BUG_AGE_DOCKER_TRACE=str(d / "t"))
         out = cli("probe", "--repo", repo.dir, "--path", "core", "--commits", repo.fix, "--overlay", d / "overlay",
                   "--test", "true", "--runner", "docker", "--repeats", "1", "--time-travel-script", "none",
                   "--scratch", d / "scratch", "--logs", d / "logs", env=env)
-        return json.loads(out.stdout)["results"][0], int((d / "t.rm").read_text())
+        return json.loads(out.stdout)["results"][0], int((d / "t.rm").read_text(encoding="utf-8"))
 
     def test_a_volume_released_late_is_retried(self):
         """Two refusals, then success: the commit is tested normally."""

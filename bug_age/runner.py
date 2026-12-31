@@ -21,7 +21,21 @@ import uuid
 from pathlib import Path
 
 from ._compat import lines, round1, trim
-from .git import GitError, git, run as git_run
+from .git import GitError, git, program, run as git_run
+
+if os.name == "nt":
+    from .windows import start
+else:
+    def start(argv, **options):
+        """(process, function that ends its process group)."""
+        proc = subprocess.Popen(argv, start_new_session=True, **options)
+
+        def end():
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+        return proc, end
 
 PASS, FAIL, UNTESTABLE, FLAKY = "PASS", "FAIL", "UNTESTABLE", "FLAKY"
 # Rust's Debug names of the outcomes, used in reason and confirmation texts.
@@ -127,16 +141,16 @@ def run_logged(argv, log, stdin=None, cwd=None, env=None, timeout=None, on_timeo
     """Run a command, write `$ command` plus its output to `log`; return (exit code, seconds to 0.1).
 
     A process killed by a signal reports -1, as Rust's `status.code().unwrap_or(-1)`. With
-    `timeout` (seconds), the command's whole process group is killed when it runs longer, then
+    `timeout` (seconds), the command's whole process group is killed when it runs longer (on
+    Windows, everything it started, also when it ends in time: it would lock the checkout), then
     `on_timeout()` runs (to stop work outside the group, e.g. a container), and the exit is
     TIMED_OUT. Output is streamed and capped at LOG_CAP bytes: the first and the last half are
     kept and the number of bytes dropped is noted, so an endless writer cannot fill memory or disk.
     """
     t0 = time.monotonic()
     try:
-        proc = subprocess.Popen(argv, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=cwd, env=env,
-                                start_new_session=True)
+        proc, end = start(argv, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=cwd, env=env)
     except OSError as exc:
         raise RunnerError(f"spawn failed: {exc}") from exc
     half = LOG_CAP // 2
@@ -159,30 +173,35 @@ def run_logged(argv, log, stdin=None, cwd=None, env=None, timeout=None, on_timeo
     reader = threading.Thread(target=read, daemon=True)
     reader.start()
     if stdin is not None:
-        try:
-            proc.stdin.write(stdin)
-        except BrokenPipeError:
-            pass
-        proc.stdin.close()
+        for send in (lambda: proc.stdin.write(stdin), proc.stdin.close):
+            try:
+                send()
+            except OSError as exc:  # it ended without reading everything; Windows calls that EINVAL
+                if not isinstance(exc, BrokenPipeError) and os.name != "nt":
+                    raise
     timed_out = False
     try:
+        while os.name == "nt":  # in short turns: Windows does not pass on Ctrl-C during a wait
+            left = 0.5 if timeout is None else timeout - (time.monotonic() - t0)
+            try:
+                proc.wait(timeout=max(0, min(0.5, left)))
+                break
+            except subprocess.TimeoutExpired:
+                if left <= 0:
+                    raise
         proc.wait(timeout=timeout)
+        if os.name == "nt":
+            end()
     except KeyboardInterrupt:
         # Ctrl-C reaches only bug-age (the step has its own session): stop the step before going.
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
+        end()
         proc.wait()
         if on_timeout is not None:
             on_timeout()
         raise
     except subprocess.TimeoutExpired:
         timed_out = True
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
+        end()
         proc.wait()
         if on_timeout is not None:
             on_timeout()
@@ -218,7 +237,7 @@ def place_overlay(spec, root):
         target = here / parts[-1]
         if target.is_symlink():
             raise RunnerError(f"overlay file would replace a symlink: {os.path.relpath(target, root)}")
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o644)
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o644)
         with os.fdopen(fd, "wb") as f:
             f.write((spec.overlay / rel).read_bytes())
 
@@ -309,7 +328,7 @@ class DockerSource:
 
     def _tar_dir(self, d):
         """A tar stream of directory `d`, without macOS extended attributes."""
-        out = subprocess.run(["tar", "--no-xattrs", "-C", str(d), "-cf", "-", "."], capture_output=True,
+        out = subprocess.run([program("tar"), "--no-xattrs", "-C", str(d), "-cf", "-", "."], capture_output=True,
                              env=dict(os.environ, COPYFILE_DISABLE="1"))
         return out.stdout
 
@@ -358,7 +377,7 @@ class DockerSource:
         name = f"bugage-step-{uuid.uuid4().hex[:12]}"
         args = ["run", "--rm", "--name", name, *options, "-w", f"/{SRC}/{spec.crate_path}", self.image, "sh", "-c", cmd]
         return run_logged(["docker", *args], log, timeout=spec.step_timeout,
-                          on_timeout=lambda: subprocess.run(["docker", "rm", "-f", name], capture_output=True))
+                          on_timeout=lambda: subprocess.run([program("docker"), "rm", "-f", name], capture_output=True))
 
 
 class Docker(DockerSource):
@@ -395,7 +414,7 @@ class Docker(DockerSource):
         prefix = f"bugage-target{self.namespace}-"
         keep = [self.target_volume(t) for t in self.recent]
         try:
-            listed = subprocess.run(["docker", "volume", "ls", "-q", "--filter", f"name={prefix}"], capture_output=True)
+            listed = subprocess.run([program("docker"), "volume", "ls", "-q", "--filter", f"name={prefix}"], capture_output=True)
         except OSError as exc:
             raise RunnerError(str(exc)) from exc
         stale = [v for v in lines(listed.stdout.decode("utf-8", "replace"))
@@ -411,7 +430,7 @@ class Docker(DockerSource):
         shutil.rmtree(out, ignore_errors=True)
         tree.mkdir(parents=True)
         archive = git_run(spec.repo, ["archive", "--format=tar", sha], check=False).stdout
-        subprocess.run(["tar", "-x", "-C", str(tree)], input=archive)
+        subprocess.run([program("tar"), "-x", "-C", str(tree)], input=archive)
         cutoff = trim(git(spec.repo, ["show", "-s", "--format=%ct", sha]))
         log = spec.logs / short / "time-travel.log"
         code, _ = run_logged([sys.executable, "-I", str(script), str(tree), spec.crate_path, cutoff,
@@ -542,13 +561,13 @@ class PythonDocker(DockerSource):
     def image_for(self, python, log):
         """The image for one CPython minor, built from the packaged recipe the first time."""
         tag = f"bug-age-python:{python}-{self.recipe_sha[:12]}"
-        if subprocess.run(["docker", "image", "inspect", tag], capture_output=True).returncode != 0:
+        if subprocess.run([program("docker"), "image", "inspect", tag], capture_output=True).returncode != 0:
             code, _ = run_logged(["docker", "build", "-t", tag, "--build-arg", f"PY={python}", "-"], log,
                                  stdin=self.recipe.encode())
             if code != 0:
                 raise RunnerError(f"python {python} image could not be built (see {log})")
         if tag not in self.images:
-            out = subprocess.run(["docker", "image", "inspect", tag, "--format", "{{.Id}}"], capture_output=True, text=True)
+            out = subprocess.run([program("docker"), "image", "inspect", tag, "--format", "{{.Id}}"], capture_output=True, encoding="utf-8")
             self.images[tag] = out.stdout.strip()
         return tag
 

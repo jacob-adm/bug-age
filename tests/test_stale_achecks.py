@@ -24,12 +24,12 @@ class StaleAchecks(unittest.TestCase):
     def szz(self, nominees):
         """Write szz.json whose fixes have the given primary nominee (None: no nominee)."""
         bugs = [{"fix": fix, "nominees": [{"sha": sha}] if sha else []} for fix, sha in nominees.items()]
-        (self.res / "szz.json").write_text(json.dumps({"bugs": bugs}))
+        (self.res / "szz.json").write_text(json.dumps({"bugs": bugs}), encoding="utf-8", newline="\n")
 
     def acheck(self, fix, nominee):
         """Write the A-check of `fix` as having probed `nominee` and its parent."""
         results = [{"sha": PARENT, "outcome": "PASS"}, {"sha": nominee, "outcome": "FAIL"}]
-        (self.res / "repros" / fix[:10] / "acheck.json").write_text(json.dumps({"results": results}))
+        (self.res / "repros" / fix[:10] / "acheck.json").write_text(json.dumps({"results": results}), encoding="utf-8", newline="\n")
 
     def test_changed_and_missing_achecks_are_stale(self):
         self.szz({FIX_A: NEW, FIX_B: OLD, FIX_C: NEW})

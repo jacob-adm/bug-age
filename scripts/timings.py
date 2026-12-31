@@ -33,7 +33,7 @@ TARGETS = [("tokenizers", ROOT / "spike"), ("rust-sdk", ROOT / "results" / "rust
 
 def committed(pattern):
     """Committed files matching a git pathspec glob, so local scratch runs never change the output."""
-    out = subprocess.run(["git", "-C", str(ROOT), "ls-files", pattern], capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(["git", "-C", str(ROOT), "ls-files", pattern], capture_output=True, encoding="utf-8", check=True).stdout
     return [ROOT / line for line in sorted(out.splitlines())]
 
 
@@ -48,7 +48,7 @@ def mins(seconds):
 
 def host():
     """Machine the Docker runs used, from the tokenizers feasibility receipt."""
-    v = json.loads((ROOT / "spike" / "results" / "receipt.json").read_text()).get("versions", {})
+    v = json.loads((ROOT / "spike" / "results" / "receipt.json").read_text(encoding="utf-8")).get("versions", {})
     return f"{v.get('host', 'unknown host')}, Docker {v.get('docker', 'unknown')}"
 
 
@@ -60,7 +60,7 @@ def feasibility_rows():
             f = d / run / "report.json"
             if not f.is_file():
                 continue
-            samples = json.loads(f.read_text())["results"]
+            samples = json.loads(f.read_text(encoding="utf-8"))["results"]
             per = [sum(s["seconds"] for s in r.get("steps", {}).values()) for r in samples]
             built = [t for t, r in zip(per, samples) if r["status"] == "BUILT_AND_TESTED"]
             rows.append({"target": name, "run": label, "n": len(samples), "total": sum(per),
@@ -74,7 +74,7 @@ def sweep_rows():
     """One row per Method B sweep: commits tested, total and per-commit step time."""
     rows = []
     for f in committed("results/*/repros/*/sweep.json"):
-        s = json.loads(f.read_text())
+        s = json.loads(f.read_text(encoding="utf-8"))
         per = [sum(st["seconds"] for st in r["steps"]) for r in s["results"]]
         rows.append({"target": LABELS.get(f.parts[-4], f.parts[-4]), "id": f.parent.name, "verdict": s["verdict"], "n": len(per),
                      "range": s["range_commits"], "total": sum(per), "median": statistics.median(per) if per else 0,
@@ -86,7 +86,7 @@ def pipeline_rows():
     """Fast stages that actually ran (status OK) in each target's last recorded pipeline run."""
     rows = []
     for f in committed("results/*/pipeline.json"):
-        p = json.loads(f.read_text())
+        p = json.loads(f.read_text(encoding="utf-8"))
         for s in p["stages"]:
             if s["status"] == "OK" and s["stage"].split(" (")[0] in FAST:
                 rows.append({"target": p["target"], "stage": s["stage"], "seconds": s["seconds"],
@@ -98,7 +98,7 @@ def wall_times():
     """End-to-end wall time of unattended sweep runs, from each committed SUMMARY.md."""
     rows = []
     for f in committed("results/*/SUMMARY.md"):
-        m = re.search(r"wall time: (\d+) min", f.read_text())
+        m = re.search(r"wall time: (\d+) min", f.read_text(encoding="utf-8"))
         n = len(committed(f"results/{f.parent.name}/repros/*/sweep.json"))
         if m:
             rows.append({"target": LABELS.get(f.parent.name, f.parent.name), "minutes": int(m.group(1)), "sweeps": n,
@@ -176,19 +176,19 @@ def main():
     a = ap.parse_args()
     timings, block = render()
     out, readme = ROOT / "results" / "TIMINGS.md", ROOT / "docs" / "timings.md"
-    text = readme.read_text()
+    text = readme.read_text(encoding="utf-8")
     if BEGIN not in text or END not in text:
         print("docs/timings.md has no timing markers", file=sys.stderr)
         return 1
     new_readme = text[:text.index(BEGIN)] + block + text[text.index(END) + len(END):]
     if a.check:
-        stale = [p.name for p, want in [(out, timings), (readme, new_readme)] if not p.is_file() or p.read_text() != want]
+        stale = [p.name for p, want in [(out, timings), (readme, new_readme)] if not p.is_file() or p.read_text(encoding="utf-8") != want]
         if stale:
             print("stale: " + ", ".join(stale) + " (run python3 scripts/timings.py)", file=sys.stderr)
             return 1
         return 0
-    out.write_text(timings)
-    readme.write_text(new_readme)
+    out.write_text(timings, encoding="utf-8", newline="\n")
+    readme.write_text(new_readme, encoding="utf-8", newline="\n")
     print("timings: wrote results/TIMINGS.md and the docs/timings.md block", file=sys.stderr)
     return 0
 

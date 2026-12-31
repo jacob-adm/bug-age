@@ -55,7 +55,7 @@ def main():
     who = re.compile(rb"(?i)(?<!\w)(" + alternation + rb")(?!\w)")
     allow = set()
     if a.allow and Path(a.allow).exists():
-        allow = {l for l in Path(a.allow).read_text().splitlines() if l and not l.startswith("#")}
+        allow = {l for l in Path(a.allow).read_text(encoding="utf-8").splitlines() if l and not l.startswith("#")}
 
     hits = []
     # every distinct blob, with the first path it was seen at

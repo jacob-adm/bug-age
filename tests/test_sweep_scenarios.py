@@ -48,17 +48,17 @@ class Scenarios(unittest.TestCase):
                    GIT_AUTHOR_DATE="2025-01-01T00:00:00Z", GIT_COMMITTER_DATE="2025-01-01T00:00:00Z",
                    GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
         git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "commit.gpgsign=false", *a], env=env, check=True,
-                                        capture_output=True, text=True).stdout.strip()
+                                        capture_output=True, encoding="utf-8").stdout.strip()
         git("init", "-q", "-b", "main")
         shas = []
         for i, body in enumerate(bodies):
-            (repo / "toy" / "src" / "lib.rs").write_text(f"// rev {i}\n{body}\n")
+            (repo / "toy" / "src" / "lib.rs").write_text(f"// rev {i}\n{body}\n", encoding="utf-8", newline="\n")
             git("add", "-A")
             git("commit", "-q", "-m", f"rev {i}")
             shas.append(git("rev-parse", "HEAD"))
         ov = root / "overlay" / "tests"
         ov.mkdir(parents=True)
-        (ov / "bugage_repro.rs").write_text("// expects mul to multiply\n")
+        (ov / "bugage_repro.rs").write_text("// expects mul to multiply\n", encoding="utf-8", newline="\n")
         counter = root / "counter"
         test = (f"if grep -q FLAKY src/lib.rs; then n=$(cat {counter} 2>/dev/null || echo 0); echo $((n+1)) > {counter}; "
                 f"[ $((n % 2)) = 0 ]; else grep -q 'a \\* b' src/lib.rs; fi")

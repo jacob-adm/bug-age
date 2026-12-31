@@ -9,6 +9,13 @@ import subprocess
 
 from ._compat import trim
 
+if os.name == "nt":
+    from .windows import program
+else:
+    def program(name):
+        """The system finds programs on PATH."""
+        return name
+
 # Variables git exports to hooks and subprocesses. `git -C <repo>` does not override them, so a
 # bug-age run from inside a hook (or its tests during pre-commit) would otherwise read or write the
 # *calling* repository. Every git invocation starts from this environment.
@@ -32,7 +39,7 @@ def run(repo, args, check=True, stdin=None):
     git may not use any transport: fetching a missing object of a partial clone runs commands that
     the repository's config names. Its messages are in English, because one is read below."""
     try:
-        out = subprocess.run(["git", "-C", str(repo), *args], input=stdin, capture_output=True,
+        out = subprocess.run([program("git"), "-C", str(repo), *args], input=stdin, capture_output=True,
                              env=dict(env(), GIT_ALLOW_PROTOCOL="none", LC_ALL="C"))
     except OSError as exc:
         raise GitError(f"failed to spawn git: {exc}") from exc

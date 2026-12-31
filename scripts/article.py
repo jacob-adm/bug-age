@@ -114,8 +114,8 @@ def main():
     bundles = {}
     for spec in a.bundle:
         name, path = spec.split("=", 1)
-        bundles[name] = json.loads(Path(path).read_text())
-    src = Path(a.template).read_text()
+        bundles[name] = json.loads(Path(path).read_text(encoding="utf-8"))
+    src = Path(a.template).read_text(encoding="utf-8")
     errors, trace = [], []
 
     def sub(m):
@@ -144,11 +144,11 @@ def main():
         print("article check FAILED:\n  " + "\n  ".join(errors), file=sys.stderr)
         return 1
     if a.out:
-        Path(a.out).write_text(rendered)
+        Path(a.out).write_text(rendered, encoding="utf-8", newline="\n")
     if a.trace:
         rows = "\n".join(f"| {ln} | {val} | `{p}` |" for ln, val, p in trace)
         Path(a.trace).write_text("# Number trace\n\nEvery number in ARTICLE.md, the template line it comes from, and its bundle path.\n\n"
-                                 "| Line | Value | Bundle path |\n|---|---|---|\n" + rows + "\n")
+                                 "| Line | Value | Bundle path |\n|---|---|---|\n" + rows + "\n", encoding="utf-8", newline="\n")
     print(f"article check PASS: {len(trace)} numbers traced to the bundle, no literal numbers in prose", file=sys.stderr)
     return 0
 

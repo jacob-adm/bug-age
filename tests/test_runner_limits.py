@@ -24,13 +24,20 @@ class Limits(unittest.TestCase):
 
     def test_step_over_its_limit_is_stopped_with_its_children(self):
         """A shell that starts a sleeping child is stopped at the limit; the child does not survive."""
+        if os.name == "nt":  # the shell's process numbers are its own: a file tells whether the child lived on
+            late = self.d / "late"
+            code, _ = runner.run_logged(["sh", "-c", f"(sleep 4; echo x > '{late.as_posix()}') & wait"], self.d / "a.log", timeout=1)
+            self.assertEqual(code, runner.TIMED_OUT)
+            time.sleep(5)
+            self.assertFalse(late.exists())
+            return
         pidfile = self.d / "child.pid"
         t0 = time.monotonic()
         code, _ = runner.run_logged(["sh", "-c", f"sleep 300 & echo $! > {pidfile}; wait"], self.d / "a.log", timeout=1)
         self.assertEqual(code, runner.TIMED_OUT)
         self.assertLess(time.monotonic() - t0, 30)
-        self.assertIn("step limit", (self.d / "a.log").read_text())
-        child = int(pidfile.read_text())
+        self.assertIn("step limit", (self.d / "a.log").read_text(encoding="utf-8"))
+        child = int(pidfile.read_text(encoding="utf-8"))
         time.sleep(0.2)
         with self.assertRaises(ProcessLookupError):
             os.kill(child, 0)
@@ -66,14 +73,14 @@ class Limits(unittest.TestCase):
         env = dict(clean_env(), GIT_AUTHOR_NAME="T", GIT_AUTHOR_EMAIL="t@e", GIT_COMMITTER_NAME="T", GIT_COMMITTER_EMAIL="t@e",
                    GIT_CONFIG_GLOBAL=os.devnull)
         git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "commit.gpgsign=false", *a], env=env, check=True,
-                                        capture_output=True, text=True).stdout.strip()
+                                        capture_output=True, encoding="utf-8").stdout.strip()
         git("init", "-q", "-b", "main")
-        (repo / "toy" / "a.txt").write_text("x\n")
+        (repo / "toy" / "a.txt").write_text("x\n", encoding="utf-8", newline="\n")
         git("add", "-A")
         git("commit", "-q", "-m", "one")
         overlay = self.d / "overlay"
         overlay.mkdir()
-        (overlay / "t.txt").write_text("t\n")
+        (overlay / "t.txt").write_text("t\n", encoding="utf-8", newline="\n")
         out = cli("probe", "--repo", repo, "--path", "toy", "--commits", "HEAD", "--overlay", overlay, "--runner", "local",
                   "--repeats", "1", "--build", "true", "--test", "sleep 60", "--step-timeout", "1",
                   "--scratch", self.d / "scratch", "--logs", self.d / "logs")

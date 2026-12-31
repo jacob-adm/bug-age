@@ -32,14 +32,14 @@ def run_git(d, args, date, extra_env=None):
 def head(d):
     """HEAD of the repository at `d`."""
     return subprocess.run(["git", "-C", str(d), "rev-parse", "HEAD"], env=clean_env(), check=True,
-                          capture_output=True, text=True).stdout.strip()
+                          capture_output=True, encoding="utf-8").stdout.strip()
 
 
 def commit(d, file, body, msg, date):
     """Write `file`, commit everything with `msg` at `date`, return the commit SHA."""
     p = Path(d) / file
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(body, encoding="utf-8")
+    p.write_text(body, encoding="utf-8", newline="\n")
     run_git(d, ["add", "-A"], date)
     run_git(d, ["commit", "-q", "-m", msg], date)
     return head(d)
@@ -78,10 +78,38 @@ class SyntheticRepo:
         shutil.rmtree(self._tmp, ignore_errors=True)
 
 
+WINDOWS = os.name == "nt"
+CTRL_C = """import ctypes, sys, time
+windows = ctypes.windll.kernel32
+windows.FreeConsole()
+if not windows.AttachConsole(int(sys.argv[1])):
+    sys.exit('no console')
+windows.SetConsoleCtrlHandler(None, True)
+if not windows.GenerateConsoleCtrlEvent(0, 0):
+    sys.exit('not sent')
+time.sleep(1)
+"""
+
+
+def install_program(folder, name, code):
+    """Put a Python program called `name` in `folder`. Windows starts no scripts, so there an .exe
+    is made around it, as pip does."""
+    script = Path(folder) / name
+    script.write_text(f"#!{'python' if WINDOWS else sys.executable}\n{code}", encoding="utf-8", newline="\n")
+    script.chmod(0o755)
+    if WINDOWS:
+        from pip._vendor.distlib.scripts import ScriptMaker
+        maker = ScriptMaker(str(folder), str(folder))
+        maker.executable, maker.variants = sys.executable, {""}
+        maker.force = True  # otherwise it makes nothing, silently, in the folder of the script
+        maker.make(name)
+        assert script.with_name(name + ".exe").is_file(), name
+
+
 def cli(*args, env=None, stdin=None, check=True):
     """Run `python -m bug_age args` from the repository root; return the completed process."""
     out = subprocess.run([sys.executable, "-m", "bug_age", *map(str, args)], cwd=ROOT, env=env or clean_env(),
-                         input=stdin, capture_output=True, text=True)
+                         input=stdin, capture_output=True, encoding="utf-8")
     if check and out.returncode != 0:
         raise AssertionError(f"bug-age {args}: {out.stderr}")
     return out

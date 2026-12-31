@@ -27,15 +27,15 @@ class RepoConfig(unittest.TestCase):
     def script(self, name):
         """An executable that leaves a marker file when run and passes its input through."""
         path = self.tmp / name
-        path.write_text(f"#!/bin/sh\ntouch '{self.tmp / (name + '.ran')}'\ncat \"$1\" 2>/dev/null\n", encoding="utf-8")
+        path.write_text(f"#!/bin/sh\ntouch '{(self.tmp / (name + '.ran')).as_posix()}'\ncat \"$1\" 2>/dev/null\n", encoding="utf-8", newline="\n")
         path.chmod(0o755)
-        return str(path)
+        return path.as_posix()
 
     def test_szz_runs_no_textconv_or_external_diff_from_the_repository(self):
         """diff.external, a textconv driver and diff.noprefix in .git/config change nothing and run nothing."""
         d = self.r.dir
         (d / ".git" / "info").mkdir(exist_ok=True)
-        (d / ".git" / "info" / "attributes").write_text("*.rs diff=rx\n", encoding="utf-8")
+        (d / ".git" / "info" / "attributes").write_text("*.rs diff=rx\n", encoding="utf-8", newline="\n")
         run_git(d, ["config", "diff.rx.textconv", self.script("textconv")], "2025-01-01T00:00:00Z")
         run_git(d, ["config", "diff.external", self.script("external")], "2025-01-01T00:00:00Z")
         run_git(d, ["config", "diff.noprefix", "true"], "2025-01-01T00:00:00Z")
@@ -51,13 +51,16 @@ class RepoConfig(unittest.TestCase):
         cat = self.tmp / "catalog.json"
         cli("catalog", "--repo", d, "--path", "core", "--out", cat)
         listed = subprocess.run(["git", "-C", str(d), "ls-tree", "-r", "HEAD"], env=clean_env(), check=True,
-                                capture_output=True, text=True).stdout
+                                capture_output=True, encoding="utf-8").stdout
         for key, value in [("core.repositoryformatversion", "1"), ("extensions.partialClone", "o"),
                            ("remote.o.promisor", "true"), ("remote.o.url", str(self.tmp / "none")),
                            ("remote.o.uploadpack", self.script("uploadpack"))]:
             run_git(d, ["config", key, value], "2025-01-01T00:00:00Z")
         for oid in {line.split()[2] for line in listed.splitlines()}:
-            (d / ".git" / "objects" / oid[:2] / oid[2:]).unlink(missing_ok=True)
+            file = d / ".git" / "objects" / oid[:2] / oid[2:]
+            if file.exists():
+                file.chmod(0o600)  # git makes it read-only, and Windows does not delete such a file
+                file.unlink()
         out = cli("szz", "--repo", d, "--catalog", cat, check=False)
         self.assertEqual(sorted(p.name for p in self.tmp.glob("*.ran")), [])
         self.assertEqual(out.returncode, 1, out.stderr)
@@ -71,7 +74,7 @@ class QuotedNames(unittest.TestCase):
     """File names git quotes in a diff header are still blamed."""
 
     def test_names_with_spaces_quotes_tabs_and_non_ascii_are_blamed(self):
-        for name in ("with space.rs", "café.rs", 'q"x.rs', "tab\tx.rs"):
+        for name in ("with space.rs", "café.rs") + (() if os.name == "nt" else ('q"x.rs', "tab\tx.rs")):  # Windows has no such names
             with self.subTest(name=name):
                 d = Path(tempfile.mkdtemp(prefix="bug-age-names-"))
                 try:
@@ -111,7 +114,7 @@ class OptionLikeRevisions(unittest.TestCase):
         cat = json.loads(cli("catalog", "--repo", self.r.dir, "--path", "core").stdout)
         cat["fixes"][0]["parents"] = [f"--output={self.target}"]
         path = self.r.dir / "catalog.json"
-        path.write_text(json.dumps(cat), encoding="utf-8")
+        path.write_text(json.dumps(cat), encoding="utf-8", newline="\n")
         out = cli("szz", "--repo", self.r.dir, "--catalog", path, check=False)
         self.assertEqual(out.returncode, 1, out.stderr)
         self.assertFalse(self.target.exists())

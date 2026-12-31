@@ -124,8 +124,8 @@ class Mcp(unittest.TestCase):
 
     def test_replays_recorded_session_exactly(self):
         """Replies equal the recorded session byte for byte, apart from the server version."""
-        out = cli("mcp", "--bundles", f"tokenizers={BUNDLE}", stdin=(FIXTURES / "requests.jsonl").read_text()).stdout
-        want = (FIXTURES / "responses.jsonl").read_text()
+        out = cli("mcp", "--bundles", f"tokenizers={BUNDLE}", stdin=(FIXTURES / "requests.jsonl").read_text(encoding="utf-8")).stdout
+        want = (FIXTURES / "responses.jsonl").read_text(encoding="utf-8")
         recorded = json.loads(want.splitlines()[0])["result"]["serverInfo"]["version"]
         self.assertEqual(out.replace(f'"version":"{__version__}"', f'"version":"{recorded}"', 1), want)
 

@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, bundle, catalog, explorer, mcp, profiles, schema, szz
-from .git import require_full_history
+from .git import program, require_full_history
 from ._compat import dumps, get, lines, loads
 
 USAGE = """usage: bug-age [--version | --help]
@@ -110,16 +110,21 @@ def sha256(text):
 def tool_version(cmd, args):
     """First line a tool prints for its version, or "unavailable"."""
     try:
-        out = subprocess.run([cmd, *args], capture_output=True).stdout.decode("utf-8", "replace")
+        out = subprocess.run([program(cmd), *args], capture_output=True).stdout.decode("utf-8", "replace")
     except OSError:
         return "unavailable"
     first = lines(out)
     return first[0] if first else ""
 
 
+def home():
+    """The user's home folder. HOME alone decides on Unix, as in 1.x; Windows does not set it."""
+    return os.path.expanduser("~") if os.name == "nt" else os.environ.get("HOME", "")
+
+
 def command_line():
     """This run's command line as it may be published (see bundle.public_command)."""
-    return bundle.public_command(sys.argv, os.getcwd(), os.environ.get("HOME", ""))
+    return bundle.public_command(sys.argv, os.getcwd(), home())
 
 
 def read_json(path):
@@ -284,6 +289,9 @@ COMMANDS = {"catalog": cmd_catalog, "szz": cmd_szz, "sweep": cmd_sweep, "probe":
 
 def main(argv=None):
     """Run one subcommand; return the exit status."""
+    for stream, how in ((sys.stdout, {"newline": "\n"}), (sys.stderr, {"errors": "backslashreplace"})):
+        if hasattr(stream, "reconfigure"):  # JSON is UTF-8, whatever the system's own encoding is
+            stream.reconfigure(encoding="utf-8", **how)
     args = sys.argv[1:] if argv is None else argv
     first = args[0] if args else None
     if first in ("--version", "-V"):

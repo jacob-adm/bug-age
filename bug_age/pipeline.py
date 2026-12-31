@@ -31,14 +31,14 @@ def sha256(p):
 
 def run(cmd, log):
     """Run a command from the repo root, append its output to `log`, and return the exit status."""
-    with open(log, "a") as f:
+    with open(log, "a", encoding="utf-8", newline="\n") as f:
         f.write(f"\n$ {' '.join(map(str, cmd))}\n"); f.flush()
         return subprocess.run(list(map(str, cmd)), cwd=ROOT, stdout=f, stderr=subprocess.STDOUT).returncode
 
 
 def tail(log, n=3):
     """Return the last `n` non-empty log lines as one stage reason, with local paths removed."""
-    lines = [l for l in Path(log).read_text().splitlines() if l.strip()]
+    lines = [l for l in Path(log).read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
     text = " / ".join(lines[-n:]).replace(f"{ROOT}/", "").replace(str(ROOT), ".").replace(str(Path.home()), "~")
     return text[:300]
 
@@ -52,7 +52,7 @@ def main(argv=None):
     cfg_path = Path(argv[0])
     fresh, skip_feas = "--fresh" in argv, "--skip-feasibility" in argv
     try:
-        c = profiles.target(tomllib.loads(cfg_path.read_text()))
+        c = profiles.target(tomllib.loads(cfg_path.read_text(encoding="utf-8")))
     except ValueError as exc:
         print(f"bug-age pipeline: {cfg_path}: {exc}", file=sys.stderr)
         return 2
@@ -67,7 +67,7 @@ def main(argv=None):
     repo, res, spike, dist = (ROOT / c[k] for k in ("work_dir", "results_dir", "spike_dir", "dist_dir"))
     res.mkdir(parents=True, exist_ok=True)
     log = ROOT / "work" / f"pipeline-{c['name']}.log"
-    log.parent.mkdir(exist_ok=True); log.write_text("")
+    log.parent.mkdir(exist_ok=True); log.write_text("", encoding="utf-8", newline="\n")
     stages = []
     current = set()  # stage outputs this run produced or verified; only these reach the bundle
 
@@ -88,7 +88,7 @@ def main(argv=None):
         """Clone the target repository if needed and check out the pinned head."""
         if not repo.is_dir() and run(["git", "clone", "-q", c["repo_url"], repo], log):
             return "FAILED", "git clone failed: " + tail(log)
-        g = lambda *a: subprocess.run(["git", "-C", repo, *a], capture_output=True, text=True)
+        g = lambda *a: subprocess.run(["git", "-C", repo, *a], capture_output=True, encoding="utf-8")
         if g("cat-file", "-e", c["head"] + "^{commit}").returncode:
             g("fetch", "-q", "origin")
         if g("rev-parse", "HEAD").stdout.strip() != c["head"]:
@@ -117,7 +117,7 @@ def main(argv=None):
             cmd = [sys.executable, "-m", module, "--config", cfg_path, "--samples", c.get("samples", 20)]
             if run(cmd + (["--time-travel"] if tt else []), log) or not out.is_file():
                 return "FAILED", tail(log)
-            r = json.loads(out.read_text())
+            r = json.loads(out.read_text(encoding="utf-8"))
             current.add(out)
             return "OK", f"{r['verdict']}, built+tested share {r['built_and_tested_share']}"
         return out, fn
@@ -174,7 +174,7 @@ def main(argv=None):
         receipt = report.parent / "receipt.json"
         if not receipt.is_file():
             return "no receipt recording its inputs"
-        rec = json.loads(receipt.read_text())
+        rec = json.loads(receipt.read_text(encoding="utf-8"))
         inputs = rec.get("inputs", {})
         if inputs.get("head") != c["head"]:
             return f"made at head {str(inputs.get('head'))[:10]}, pinned head is {c['head'][:10]}"
@@ -198,7 +198,7 @@ def main(argv=None):
                     return f"made with {key} {inputs.get(key)!r}, the config asks for {value!r}"
             return image_mismatch(rec.get("versions"), "feasibility", notes)
         scope = f"--package {c['package']}" if "package" in c else "--all"
-        build = str(json.loads(report.read_text()).get("method", {}).get("build", ""))
+        build = str(json.loads(report.read_text(encoding="utf-8")).get("method", {}).get("build", ""))
         if not build.startswith(f"cargo build {scope} "):
             return f"built with another package scope ({build.split(' --offline')[0]}), the config asks for {scope}"
         return image_mismatch(rec.get("versions"), "feasibility", notes)
@@ -214,7 +214,7 @@ def main(argv=None):
         report = overlay.parent / "sweep.json"
         if not receipt.is_file():
             return "no receipt recording its inputs"
-        rec = json.loads(receipt.read_text())
+        rec = json.loads(receipt.read_text(encoding="utf-8"))
         inputs = rec.get("inputs", {})
         if inputs.get("overlay_files") != overlay_listing(overlay):
             return "the regression test changed since it was swept"
@@ -223,7 +223,7 @@ def main(argv=None):
             return f"fix {fix[:10]} is not in the history of the pinned head"
         if rec.get("report_sha256") != sha256(report):
             return "sweep.json does not match the hash recorded in its receipt"
-        s = json.loads(report.read_text())
+        s = json.loads(report.read_text(encoding="utf-8"))
         want = {"build": BUILD if rust else PY_BUILD, "test": TEST if rust else PY_TEST, "repeats": 3, "runner": "docker", "search": "bisection",
                 "start": range_start(repo, fix)}
         got = dict(s, search=s.get("search") or "bisection")
@@ -284,11 +284,11 @@ def finish(c, res, stages):
     failed = [s for s in stages if s["status"] == "FAILED"]
     doc = {"target": c["name"], "repo_url": c["repo_url"], "head": c["head"], "crate_path": c["crate_path"],
            **({} if c["profile"] == "rust" else {"profile": c["profile"]}), "generated_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "stages": stages}
-    (res / "pipeline.json").write_text(json.dumps(doc, indent=2) + "\n")
+    (res / "pipeline.json").write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8", newline="\n")
     md = [f"# Pipeline: {c['name']}", "", f"- subject: {c['repo_url']} `{c['crate_path']}` at `{c['head']}`",
           f"- generated: {doc['generated_utc']}", "", "| Stage | Status | Reason | Output sha256 |", "|---|---|---|---|"]
     md += [f"| {s['stage']} | {s['status']} | {s['reason'].replace('|', '/')} | {(s['sha256'] or '')[:16]} |" for s in stages]
-    (res / "PIPELINE.md").write_text("\n".join(md) + "\n")
+    (res / "PIPELINE.md").write_text("\n".join(md) + "\n", encoding="utf-8", newline="\n")
     return 1 if failed else 0
 
 

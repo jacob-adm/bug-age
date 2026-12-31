@@ -76,7 +76,7 @@ class PythonMethodA(unittest.TestCase):
                             "add mul", "2025-02-01T00:00:00Z")
         commit(d, "pkg/tests/test_calc.py", "from pkg.calc import mul\n\n\ndef test_mul():\n    assert mul(2, 3) == 5\n",
                "add tests", "2025-02-15T00:00:00Z")
-        (d / "pkg/tests/test_calc.py").write_text("from pkg.calc import mul\n\n\ndef test_mul():\n    assert mul(2, 3) == 6\n")
+        (d / "pkg/tests/test_calc.py").write_text("from pkg.calc import mul\n\n\ndef test_mul():\n    assert mul(2, 3) == 6\n", encoding="utf-8", newline="\n")
         self.fix = commit(d, "pkg/calc.py", "def add(a, b):\n    return a + b\n\n\ndef mul(a, b):\n    return a * b\n",
                           "Fix mul returning the sum", "2025-03-01T00:00:00Z")
         commit(d, "pkg/calc.py", "def add(a, b):\n    return a + b\n\n\ndef mul(a, b):\n    return a * b\n# checked\n",
@@ -87,7 +87,7 @@ class PythonMethodA(unittest.TestCase):
         cat, out = self.d / "catalog.json", self.d / "szz.json"
         cli("catalog", "--repo", self.d, "--path", "pkg", *profile, "--out", cat)
         cli("szz", "--repo", self.d, "--catalog", cat, "--out", out)
-        return json.loads(cat.read_text()), json.loads(out.read_text())
+        return json.loads(cat.read_text(encoding="utf-8")), json.loads(out.read_text(encoding="utf-8"))
 
     def test_python_profile_blames_the_module_not_its_test(self):
         """The fix's introducer is the commit that wrote the bug; the edited test is not blamed."""
@@ -134,10 +134,10 @@ class PythonMethodA(unittest.TestCase):
             shutil.copy2(self.d / f, res / f)
         cli("bundle", "--repo", self.d, "--results", res, "--repo-url", "https://example.invalid/calc", "--out", out,
             "--spike", self.d / "no-spike")
-        b = json.loads((out / "bundle.json").read_text())
+        b = json.loads((out / "bundle.json").read_text(encoding="utf-8"))
         self.assertEqual(b["subject"]["profile"], "python")
         self.assertEqual(b["subject"]["crate_path"], "pkg")
-        self.assertEqual(json.loads((out / "receipt.json").read_text())["schema_check"], "PASS")
+        self.assertEqual(json.loads((out / "receipt.json").read_text(encoding="utf-8"))["schema_check"], "PASS")
 
 
 class TargetConfig(unittest.TestCase):
@@ -158,8 +158,8 @@ class TargetConfig(unittest.TestCase):
         self.addCleanup(shutil.rmtree, d, True)
         cfg = d / "t.toml"
         cfg.write_text('name = "t"\nrepo_url = "x"\nhead = "0"\npath = "a"\ncrate_path = "b"\n'
-                       'work_dir = "w"\nresults_dir = "r"\nspike_dir = "s"\ndist_dir = "d"\n')
-        out = subprocess.run([sys.executable, "-m", "bug_age", "pipeline", cfg], cwd=ROOT, capture_output=True, text=True)
+                       'work_dir = "w"\nresults_dir = "r"\nspike_dir = "s"\ndist_dir = "d"\n', encoding="utf-8", newline="\n")
+        out = subprocess.run([sys.executable, "-m", "bug_age", "pipeline", cfg], cwd=ROOT, capture_output=True, encoding="utf-8")
         self.assertEqual(out.returncode, 2)
         self.assertIn("path and crate_path disagree", out.stderr)
 
