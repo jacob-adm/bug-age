@@ -31,7 +31,7 @@ def sha256(p):
 
 def run(cmd, log):
     """Run a command from the repo root, append its output to `log`, and return the exit status."""
-    with open(log, "a") as f:
+    with open(log, "a", encoding="utf-8", newline="\n") as f:
         f.write(f"\n$ {' '.join(map(str, cmd))}\n"); f.flush()
         return subprocess.run(list(map(str, cmd)), cwd=ROOT, stdout=f, stderr=subprocess.STDOUT).returncode
 
