@@ -13,7 +13,7 @@ Usage: python3 -m bug_age.repros results/tokenizers work/tokenizers tokenizers
        [--only ID ...] [--render-only] [--acheck-only]
        [--profile python --install SPEC --test-deps A,B]   (python targets; rust is the default)
 """
-import datetime as dt, hashlib, json, subprocess, sys
+import datetime as dt, hashlib, json, os, subprocess, sys
 from pathlib import Path
 
 ROOT = Path.cwd()  # working directory; stripped from recorded paths
@@ -48,6 +48,14 @@ def range_start(repo, fix):
     raise SystemExit(f"no commits for {fix}")
 
 
+def public(text, root=None, home=None):
+    """`text` without the folders of this machine, also as JSON escapes them and with either slash."""
+    for folder, shown in ((f"{root or ROOT}{os.sep}", ""), (str(home or Path.home()), "~")):
+        for form in (folder, json.dumps(folder)[1:-1], folder.replace("\\", "/")):
+            text = text.replace(form, shown)
+    return text
+
+
 def sweep(res, repo, crate, rid, worker="w0"):
     """Run `bug-age sweep` (Docker) for one regression test and write its report, receipt and log."""
     fix = git(repo, "rev-parse", rid)
@@ -57,14 +65,14 @@ def sweep(res, repo, crate, rid, worker="w0"):
            "--runner", "docker", "--repeats", "3", "--build", commands()[0], "--test", commands()[1],
            "--logs", f"work/sweep-logs/{rid}", "--out", str(out), "--namespace", worker, *PROFILE_ARGS]
     print(f"== {rid}: {' '.join(cmd[4:])}", flush=True)
-    p = subprocess.run(cmd, stderr=subprocess.PIPE, encoding="utf-8")
-    (res / "repros" / rid / "sweep.stderr.log").write_text(p.stderr.replace(f"{ROOT}/", "").replace(str(Path.home()), "~"), encoding="utf-8", newline="\n")
+    p = subprocess.run(cmd, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
+    (res / "repros" / rid / "sweep.stderr.log").write_text(public(p.stderr), encoding="utf-8", newline="\n")
     if p.returncode != 0:
         print(f"!! {rid} failed: {p.stderr.strip().splitlines()[-1:]}", flush=True)
         return
     rec = out.with_name("sweep.json.receipt.json")
-    rec.write_text(rec.read_text(encoding="utf-8").replace(f"{ROOT}/", "").replace(str(Path.home()), "~"), encoding="utf-8", newline="\n")
-    print(f"   {json.loads(out.read_text(encoding="utf-8"))['verdict']}", flush=True)
+    rec.write_text(public(rec.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
+    print("   " + json.loads(out.read_text(encoding="utf-8"))["verdict"], flush=True)
 
 
 def acheck(res, repo, crate, rid):
@@ -78,11 +86,11 @@ def acheck(res, repo, crate, rid):
            "--build", commands()[0], "--test", commands()[1], "--logs", f"work/sweep-logs/acheck-{rid}", "--out", str(out),
            *PROFILE_ARGS]
     print(f"== A-check {rid}: nominee {a[:10]} and parent", flush=True)
-    p = subprocess.run(cmd, stderr=subprocess.PIPE, encoding="utf-8")
+    p = subprocess.run(cmd, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
     if p.returncode != 0:
         print(f"!! A-check {rid} failed: {p.stderr.strip().splitlines()[-1:]}", flush=True)
         return
-    out.write_text(out.read_text(encoding="utf-8").replace(f"{ROOT}/", "").replace(str(Path.home()), "~"), encoding="utf-8", newline="\n")
+    out.write_text(public(out.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
     print("   " + " / ".join(r["outcome"] for r in json.loads(out.read_text(encoding="utf-8"))["results"]), flush=True)
 
 

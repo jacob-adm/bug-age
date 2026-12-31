@@ -95,7 +95,7 @@ def install_program(folder, name, code):
     """Put a Python program called `name` in `folder`. Windows starts no scripts, so there an .exe
     is made around it, as pip does."""
     script = Path(folder) / name
-    script.write_text(f"#!{sys.executable}\n{code}", encoding="utf-8", newline="\n")
+    script.write_text(f"#!{'python' if WINDOWS else sys.executable}\n{code}", encoding="utf-8", newline="\n")
     script.chmod(0o755)
     if WINDOWS:
         from pip._vendor.distlib.scripts import ScriptMaker

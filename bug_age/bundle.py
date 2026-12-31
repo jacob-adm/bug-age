@@ -26,9 +26,15 @@ class BundleError(RuntimeError):
     """The bundle cannot be built, or failed its blameless gate."""
 
 
-def public_command(args, cwd, home):
-    """The command line as it may be published: paths under cwd relative, under home as ~, shell-quoted."""
+def public_command(args, cwd, home, windows=os.name == "nt"):
+    """The command line as it may be published: paths under cwd relative, under home as ~, shell-quoted.
+
+    Windows paths have either slash and ignore case; what is left of them is shown with /."""
     def under(a, root):
+        if windows:
+            a, root = a.replace("\\", "/"), root.replace("\\", "/")
+            if a.lower().startswith(root.lower()):
+                root = a[:len(root)]
         root = root.rstrip("/")
         if not root:
             return None

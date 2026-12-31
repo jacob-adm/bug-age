@@ -305,8 +305,7 @@ ENV_MARKERS = {"rust": (), "python": ("No module named",)}
 
 def _spec_and_runner(f, tag):
     """The test spec and runner from the sweep/probe flags."""
-    from .cli import Failure, UsageError, need
-    home = os.environ.get("HOME", "")
+    from .cli import Failure, UsageError, home, need
 
     def number(key, default, signed=False):
         # --repeats is unsigned (u32 in 1.x), --bucket may be negative (i64).
@@ -333,7 +332,7 @@ def _spec_and_runner(f, tag):
             raise UsageError(f"--{given[0]} applies to --profile {other} only")
     try:
         spec = Spec(need(f, "repo"), need(f, "path"), need(f, "overlay"), f.get("build", BUILD[profile]),
-                    need(f, "test"), repeats, f.get("scratch", f"{home}/.cache/bug-age"),
+                    need(f, "test"), repeats, f.get("scratch", f"{home()}/.cache/bug-age"),
                     f.get("logs", f"work/sweep-logs/{tag}"), step_timeout)
     except ValueError as exc:  # an unsafe crate path or overlay entry: refused before any work
         raise UsageError(str(exc)) from None

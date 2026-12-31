@@ -103,7 +103,7 @@ class PythonDockerCommands(unittest.TestCase):
         for r in report["results"]:
             for s in r["steps"]:
                 s["seconds"] = 0
-        text = f"== report\n{json.dumps(report, indent=1, sort_keys=True)}\n== docker\n{trace.read_text(encoding="utf-8")}"
+        text = f"== report\n{json.dumps(report, indent=1, sort_keys=True)}\n== docker\n{trace.read_text(encoding='utf-8')}"
         text = text.replace(str(d), "<tmp>").replace(first, "<first>").replace(second, "<second>") \
             .replace(first[:12], "<first12>").replace(second[:12], "<second12>")
         text = re.sub(r"bugage-step-[0-9a-f]{12}", "bugage-step-<id>", text)
