@@ -60,3 +60,7 @@ names hold a space, a quote, a tab or a character outside ASCII were skipped. A 
 value that starts with `-` is refused. git may no longer fetch, because in a partial clone that can
 run a command the repository's config names; a partial clone with an object missing exits 1 and
 needs `git fetch --refetch --no-filter` first. The four example runs' numbers are unchanged.
+
+2.4.0 runs on Windows, and its tests run there. Method B's Docker runner was not tried on Windows
+with a real Docker. On every system, files and standard output are now UTF-8 with Unix line
+endings, whatever the system's own encoding is. It changes no measurement.
