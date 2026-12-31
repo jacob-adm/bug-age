@@ -38,7 +38,7 @@ def run(cmd, log):
 
 def tail(log, n=3):
     """Return the last `n` non-empty log lines as one stage reason, with local paths removed."""
-    lines = [l for l in Path(log).read_text(encoding="utf-8").splitlines() if l.strip()]
+    lines = [l for l in Path(log).read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
     text = " / ".join(lines[-n:]).replace(f"{ROOT}/", "").replace(str(ROOT), ".").replace(str(Path.home()), "~")
     return text[:300]
 
