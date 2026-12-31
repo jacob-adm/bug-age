@@ -101,7 +101,9 @@ def install_program(folder, name, code):
         from pip._vendor.distlib.scripts import ScriptMaker
         maker = ScriptMaker(str(folder), str(folder))
         maker.executable, maker.variants = sys.executable, {""}
+        maker.force = True  # otherwise it makes nothing, silently, in the folder of the script
         maker.make(name)
+        assert script.with_name(name + ".exe").is_file(), name
 
 
 def cli(*args, env=None, stdin=None, check=True):

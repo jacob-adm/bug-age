@@ -57,7 +57,10 @@ class RepoConfig(unittest.TestCase):
                            ("remote.o.uploadpack", self.script("uploadpack"))]:
             run_git(d, ["config", key, value], "2025-01-01T00:00:00Z")
         for oid in {line.split()[2] for line in listed.splitlines()}:
-            (d / ".git" / "objects" / oid[:2] / oid[2:]).unlink(missing_ok=True)
+            file = d / ".git" / "objects" / oid[:2] / oid[2:]
+            if file.exists():
+                file.chmod(0o600)  # git makes it read-only, and Windows does not delete such a file
+                file.unlink()
         out = cli("szz", "--repo", d, "--catalog", cat, check=False)
         self.assertEqual(sorted(p.name for p in self.tmp.glob("*.ran")), [])
         self.assertEqual(out.returncode, 1, out.stderr)
@@ -71,7 +74,7 @@ class QuotedNames(unittest.TestCase):
     """File names git quotes in a diff header are still blamed."""
 
     def test_names_with_spaces_quotes_tabs_and_non_ascii_are_blamed(self):
-        for name in ("with space.rs", "café.rs", 'q"x.rs', "tab\tx.rs"):
+        for name in ("with space.rs", "café.rs") + (() if os.name == "nt" else ('q"x.rs', "tab\tx.rs")):  # Windows has no such names
             with self.subTest(name=name):
                 d = Path(tempfile.mkdtemp(prefix="bug-age-names-"))
                 try:

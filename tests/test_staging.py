@@ -20,6 +20,7 @@ def repo_with_symlinked_tests(root, target):
     git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "commit.gpgsign=false", *a], env=env, check=True,
                                     capture_output=True, encoding="utf-8").stdout.strip()
     git("init", "-q", "-b", "main")
+    git("config", "core.symlinks", "true")  # Git for Windows checks out a plain file otherwise
     (repo / "toy" / "src" / "lib.rs").write_text("fn mul(a,b){ a * b }\n", encoding="utf-8", newline="\n")
     os.symlink(target, repo / "toy" / "tests")
     git("add", "-A")
