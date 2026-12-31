@@ -8,7 +8,7 @@ import sys
 import time
 import unittest
 
-from helpers import ROOT, clean_env, cli
+from helpers import CTRL_C, ROOT, WINDOWS, clean_env, cli
 from test_sweep import NONE, OK, overlay, toy_repo
 
 
@@ -31,7 +31,7 @@ class LocalWorktree(unittest.TestCase):
     def assertClean(self):
         """Only the repository's own worktree is registered, and the scratch checkout is gone."""
         listing = subprocess.run(["git", "-C", str(self.repo), "worktree", "list", "--porcelain"], env=clean_env(),
-                                 capture_output=True, text=True, check=True).stdout
+                                 capture_output=True, encoding="utf-8", check=True).stdout
         self.assertEqual(listing.count("worktree "), 1, listing)
         self.assertFalse((self.scratch / "local-wt").exists())
 
@@ -52,22 +52,33 @@ class LocalWorktree(unittest.TestCase):
 
     def test_interrupted_sweep(self):
         """Ctrl-C during a build step: the step is stopped and the worktree removed."""
-        marker = self.root / "build-ran"
-        proc = subprocess.Popen([sys.executable, "-m", "bug_age", *map(str, self.args("sweep", f"echo $$ > {marker}; exec sleep 60"))],
-                                cwd=ROOT, env=clean_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        marker, late = self.root / "build-ran", self.root / "late"
+        # Windows: the shell's process number is its own, so a file tells whether the step lived on.
+        step = (f"echo ran > '{marker.as_posix()}'; sleep 6; echo late > '{late.as_posix()}'" if WINDOWS
+                else f"echo $$ > {marker}; exec sleep 60")
+        options = {"creationflags": subprocess.CREATE_NEW_CONSOLE} if WINDOWS else {}
+        proc = subprocess.Popen([sys.executable, "-m", "bug_age", *map(str, self.args("sweep", step))],
+                                cwd=ROOT, env=clean_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **options)
         deadline = time.monotonic() + 30
-        while not (marker.exists() and marker.read_text().strip()) and time.monotonic() < deadline:
+        while not (marker.exists() and marker.read_text(encoding="utf-8").strip()) and time.monotonic() < deadline:
             time.sleep(0.1)
         self.assertTrue(marker.exists(), "the build step never started")
-        proc.send_signal(signal.SIGINT)
+        if WINDOWS:  # Ctrl-C goes to everything on a console, so another process joins it and sends it
+            subprocess.run([sys.executable, "-c", CTRL_C, str(proc.pid)], check=True, timeout=30)
+        else:
+            proc.send_signal(signal.SIGINT)
         try:
             proc.wait(timeout=20)
         except subprocess.TimeoutExpired:
             proc.kill()
             self.fail("bug-age did not stop after SIGINT")
         self.assertNotEqual(proc.returncode, 0)
-        with self.assertRaises(ProcessLookupError, msg="the build step outlived bug-age"):
-            os.kill(int(marker.read_text()), 0)
+        if WINDOWS:
+            time.sleep(6)
+            self.assertFalse(late.exists(), "the build step outlived bug-age")
+        else:
+            with self.assertRaises(ProcessLookupError, msg="the build step outlived bug-age"):
+                os.kill(int(marker.read_text(encoding="utf-8")), 0)
         self.assertClean()
 
 

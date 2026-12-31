@@ -25,12 +25,12 @@ def toy_repo(bodies):
     env = dict(clean_env(), GIT_AUTHOR_NAME="T", GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="T",
                GIT_COMMITTER_EMAIL="t@example.invalid", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
     git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", *a],
-                                    env=env, check=True, capture_output=True, text=True).stdout.strip()
+                                    env=env, check=True, capture_output=True, encoding="utf-8").stdout.strip()
     git("init", "-q")
-    (repo / "toy" / "Cargo.toml").write_text('[package]\nname = "toy"\nversion = "0.1.0"\nedition = "2021"\n\n[workspace]\n')
+    (repo / "toy" / "Cargo.toml").write_text('[package]\nname = "toy"\nversion = "0.1.0"\nedition = "2021"\n\n[workspace]\n', encoding="utf-8", newline="\n")
     shas = []
     for i, body in enumerate(bodies):
-        (repo / "toy" / "src" / "lib.rs").write_text(f"// rev {i}\n{body}")
+        (repo / "toy" / "src" / "lib.rs").write_text(f"// rev {i}\n{body}", encoding="utf-8", newline="\n")
         git("add", "-A")
         git("commit", "-q", "-m", f"rev {i}")
         shas.append(git("rev-parse", "HEAD"))
@@ -41,7 +41,7 @@ def overlay(root, expected):
     """The regression test: mul(2, 3) must equal `expected`."""
     o = root / "overlay"
     (o / "tests").mkdir(parents=True, exist_ok=True)
-    (o / "tests" / "bugage_repro.rs").write_text(f"#[test]\nfn mul_multiplies() {{ assert_eq!(toy::mul(2, 3), {expected}); }}\n")
+    (o / "tests" / "bugage_repro.rs").write_text(f"#[test]\nfn mul_multiplies() {{ assert_eq!(toy::mul(2, 3), {expected}); }}\n", encoding="utf-8", newline="\n")
     return o
 
 

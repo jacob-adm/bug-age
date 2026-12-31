@@ -34,7 +34,7 @@ def commands():
 
 def git(repo, *args):
     """Run git in `repo` and return stripped stdout; raises on failure."""
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout.strip()
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, encoding="utf-8", check=True).stdout.strip()
 
 
 def range_start(repo, fix):
@@ -57,20 +57,20 @@ def sweep(res, repo, crate, rid, worker="w0"):
            "--runner", "docker", "--repeats", "3", "--build", commands()[0], "--test", commands()[1],
            "--logs", f"work/sweep-logs/{rid}", "--out", str(out), "--namespace", worker, *PROFILE_ARGS]
     print(f"== {rid}: {' '.join(cmd[4:])}", flush=True)
-    p = subprocess.run(cmd, stderr=subprocess.PIPE, text=True)
-    (res / "repros" / rid / "sweep.stderr.log").write_text(p.stderr.replace(f"{ROOT}/", "").replace(str(Path.home()), "~"))
+    p = subprocess.run(cmd, stderr=subprocess.PIPE, encoding="utf-8")
+    (res / "repros" / rid / "sweep.stderr.log").write_text(p.stderr.replace(f"{ROOT}/", "").replace(str(Path.home()), "~"), encoding="utf-8", newline="\n")
     if p.returncode != 0:
         print(f"!! {rid} failed: {p.stderr.strip().splitlines()[-1:]}", flush=True)
         return
     rec = out.with_name("sweep.json.receipt.json")
-    rec.write_text(rec.read_text().replace(f"{ROOT}/", "").replace(str(Path.home()), "~"))
-    print(f"   {json.loads(out.read_text())['verdict']}", flush=True)
+    rec.write_text(rec.read_text(encoding="utf-8").replace(f"{ROOT}/", "").replace(str(Path.home()), "~"), encoding="utf-8", newline="\n")
+    print(f"   {json.loads(out.read_text(encoding="utf-8"))['verdict']}", flush=True)
 
 
 def acheck(res, repo, crate, rid):
     """Probe Method A's nominee and its parent with the same test and write acheck.json."""
     fix = git(repo, "rev-parse", rid)
-    szz = {b["fix"]: b for b in json.loads((res / "szz.json").read_text())["bugs"]}
+    szz = {b["fix"]: b for b in json.loads((res / "szz.json").read_text(encoding="utf-8"))["bugs"]}
     a = szz[fix]["nominees"][0]["sha"]
     out = res / "repros" / rid / "acheck.json"
     cmd = [sys.executable, "-m", "bug_age", "probe", "--repo", str(repo), "--path", crate, "--commits", f"{a}^,{a}",
@@ -78,12 +78,12 @@ def acheck(res, repo, crate, rid):
            "--build", commands()[0], "--test", commands()[1], "--logs", f"work/sweep-logs/acheck-{rid}", "--out", str(out),
            *PROFILE_ARGS]
     print(f"== A-check {rid}: nominee {a[:10]} and parent", flush=True)
-    p = subprocess.run(cmd, stderr=subprocess.PIPE, text=True)
+    p = subprocess.run(cmd, stderr=subprocess.PIPE, encoding="utf-8")
     if p.returncode != 0:
         print(f"!! A-check {rid} failed: {p.stderr.strip().splitlines()[-1:]}", flush=True)
         return
-    out.write_text(out.read_text().replace(f"{ROOT}/", "").replace(str(Path.home()), "~"))
-    print("   " + " / ".join(r["outcome"] for r in json.loads(out.read_text())["results"]), flush=True)
+    out.write_text(out.read_text(encoding="utf-8").replace(f"{ROOT}/", "").replace(str(Path.home()), "~"), encoding="utf-8", newline="\n")
+    print("   " + " / ".join(r["outcome"] for r in json.loads(out.read_text(encoding="utf-8"))["results"]), flush=True)
 
 
 ACHECK = {("PASS", "FAIL"): "A confirmed (parent PASS, nominee FAIL)",
@@ -102,7 +102,7 @@ def stale_achecks(res):
     szz_file = res / "szz.json"
     if not szz_file.is_file() or not (res / "repros").is_dir():
         return []
-    bugs = json.loads(szz_file.read_text())["bugs"]
+    bugs = json.loads(szz_file.read_text(encoding="utf-8"))["bugs"]
     stale = []
     for d in sorted(p for p in (res / "repros").iterdir() if (p / "overlay").is_dir()):
         bug = next((b for b in bugs if b["fix"].startswith(d.name)), None)
@@ -110,7 +110,7 @@ def stale_achecks(res):
             continue
         nominee = bug["nominees"][0]["sha"]
         f = d / "acheck.json"
-        probed = json.loads(f.read_text())["results"][-1].get("sha") if f.is_file() else None
+        probed = json.loads(f.read_text(encoding="utf-8"))["results"][-1].get("sha") if f.is_file() else None
         if probed != nominee:
             stale.append(d.name)
     return stale
@@ -121,7 +121,7 @@ def acheck_cell(d):
     f = d / "acheck.json"
     if not f.is_file():
         return "not run"
-    outs = tuple(r["outcome"] for r in json.loads(f.read_text())["results"])
+    outs = tuple(r["outcome"] for r in json.loads(f.read_text(encoding="utf-8"))["results"])
     return ACHECK.get(outs, f"inconclusive ({' / '.join(outs)}): test does not run at the nominee or its parent")
 
 
@@ -150,7 +150,7 @@ def relation(repo, a, b):
 
 def render(res, repo):
     """Write AB.md: one row per regression test comparing Method B with Method A."""
-    szz = {b["fix"]: b for b in json.loads((res / "szz.json").read_text())["bugs"]}
+    szz = {b["fix"]: b for b in json.loads((res / "szz.json").read_text(encoding="utf-8"))["bugs"]}
     rows, inputs = [], []
     for d in sorted((res / "repros").iterdir()):
         f = d / "sweep.json"
@@ -193,7 +193,7 @@ def render(res, repo):
              "same test; it is reported separately and never changes B's verdict.", "",
              "| Fix | A: nominated introducer | B: first failing commit | B verdict | A vs B | A days | B days | A-check | Commits tested / in range |",
              "|---|---|---|---|---|---|---|---|---|", *rows, "", "## Inputs", "", *inputs]
-    (res / "AB.md").write_text("\n".join(lines) + "\n")
+    (res / "AB.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     print(res / "AB.md")
 
 

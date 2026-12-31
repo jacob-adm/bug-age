@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Bundle schema, blameless gate, partial bundles and published command lines."""
 import copy
+import faulthandler
 import json
 import shutil
 import signal
@@ -93,6 +94,10 @@ class Redaction(unittest.TestCase):
 
     def setUp(self):
         """Fail any test that runs longer than five seconds (a hang is the defect under test)."""
+        if not hasattr(signal, "SIGALRM"):  # Windows: stop the whole run instead of only this test
+            faulthandler.dump_traceback_later(30, exit=True)
+            self.addCleanup(faulthandler.cancel_dump_traceback_later)
+            return
         signal.signal(signal.SIGALRM, lambda *a: (_ for _ in ()).throw(TimeoutError("redaction did not finish")))
         signal.alarm(5)
         self.addCleanup(signal.alarm, 0)
@@ -136,15 +141,15 @@ class Partial(unittest.TestCase):
             repo.mkdir()
             results.mkdir()
             env = dict(clean_env(), GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
-            git = lambda *a: subprocess.run(["git", *a], cwd=repo, env=env, check=True, capture_output=True, text=True).stdout.strip()
+            git = lambda *a: subprocess.run(["git", *a], cwd=repo, env=env, check=True, capture_output=True, encoding="utf-8").stdout.strip()
             git("init", "-q")
-            (repo / "a.rs").write_text("fn main() {}\n")
+            (repo / "a.rs").write_text("fn main() {}\n", encoding="utf-8", newline="\n")
             git("add", ".")
             git("commit", "-q", "-m", "initial")
             head = git("rev-parse", "HEAD")
-            (results / "catalog.json").write_text(json.dumps({"include_rule": "fix", "scanned": 1, "excluded": [], "fixes": []}))
+            (results / "catalog.json").write_text(json.dumps({"include_rule": "fix", "scanned": 1, "excluded": [], "fixes": []}), encoding="utf-8", newline="\n")
             (results / "szz.json").write_text(json.dumps({"head": head, "path": ".", "bugs": [],
-                                                          "summary": {"fixes": 0, "with_introducer": 0}}))
+                                                          "summary": {"fixes": 0, "with_introducer": 0}}), encoding="utf-8", newline="\n")
             b, _ = bundle.build(repo, results, d / "no-spike", "https://example.org/r", ("Bindings", "out of scope", "binding behaviour"))
             self.assertEqual(schema.errors(b, SCHEMA), [])
             self.assertIsNone(b["feasibility"]["baseline"])
@@ -169,16 +174,16 @@ class SchemaGate(unittest.TestCase):
         for x in (repo, results, spike / "results"):
             x.mkdir(parents=True)
         env = dict(clean_env(), GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
-        git = lambda *a: subprocess.run(["git", *a], cwd=repo, env=env, check=True, capture_output=True, text=True).stdout.strip()
+        git = lambda *a: subprocess.run(["git", *a], cwd=repo, env=env, check=True, capture_output=True, encoding="utf-8").stdout.strip()
         git("init", "-q")
-        (repo / "a.rs").write_text("fn main() {}\n")
+        (repo / "a.rs").write_text("fn main() {}\n", encoding="utf-8", newline="\n")
         git("add", ".")
         git("commit", "-q", "-m", "initial")
-        (results / "catalog.json").write_text(json.dumps({"include_rule": "fix", "scanned": 1, "excluded": [], "fixes": []}))
+        (results / "catalog.json").write_text(json.dumps({"include_rule": "fix", "scanned": 1, "excluded": [], "fixes": []}), encoding="utf-8", newline="\n")
         (results / "szz.json").write_text(json.dumps({"head": git("rev-parse", "HEAD"), "path": ".", "bugs": [],
-                                                      "summary": {"fixes": 0, "with_introducer": 0}}))
+                                                      "summary": {"fixes": 0, "with_introducer": 0}}), encoding="utf-8", newline="\n")
         (spike / "results" / "report.json").write_text(json.dumps({"verdict": "GO", "built_and_tested_share": "high",
-                                                                   "counts": {}, "method": {}, "results": []}))
+                                                                   "counts": {}, "method": {}, "results": []}), encoding="utf-8", newline="\n")
         run = cli("bundle", "--repo", repo, "--results", results, "--repo-url", "https://example.org/r",
                   "--out", out, "--spike", spike, check=False)
         self.assertEqual(run.returncode, 1, run.stderr)
@@ -186,9 +191,9 @@ class SchemaGate(unittest.TestCase):
         self.assertFalse(out.exists() and any(out.iterdir()), "nothing may be written")
         # The same inputs with a valid report build and record the schema check.
         (spike / "results" / "report.json").write_text(json.dumps({"verdict": "GO", "built_and_tested_share": 0.9,
-                                                                   "counts": {}, "method": {}, "results": []}))
+                                                                   "counts": {}, "method": {}, "results": []}), encoding="utf-8", newline="\n")
         cli("bundle", "--repo", repo, "--results", results, "--repo-url", "https://example.org/r", "--out", out, "--spike", spike)
-        self.assertEqual(json.loads((out / "receipt.json").read_text())["schema_check"], "PASS")
+        self.assertEqual(json.loads((out / "receipt.json").read_text(encoding="utf-8"))["schema_check"], "PASS")
 
 
 class Commands(unittest.TestCase):

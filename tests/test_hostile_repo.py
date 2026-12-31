@@ -27,15 +27,15 @@ class RepoConfig(unittest.TestCase):
     def script(self, name):
         """An executable that leaves a marker file when run and passes its input through."""
         path = self.tmp / name
-        path.write_text(f"#!/bin/sh\ntouch '{self.tmp / (name + '.ran')}'\ncat \"$1\" 2>/dev/null\n", encoding="utf-8")
+        path.write_text(f"#!/bin/sh\ntouch '{(self.tmp / (name + '.ran')).as_posix()}'\ncat \"$1\" 2>/dev/null\n", encoding="utf-8", newline="\n")
         path.chmod(0o755)
-        return str(path)
+        return path.as_posix()
 
     def test_szz_runs_no_textconv_or_external_diff_from_the_repository(self):
         """diff.external, a textconv driver and diff.noprefix in .git/config change nothing and run nothing."""
         d = self.r.dir
         (d / ".git" / "info").mkdir(exist_ok=True)
-        (d / ".git" / "info" / "attributes").write_text("*.rs diff=rx\n", encoding="utf-8")
+        (d / ".git" / "info" / "attributes").write_text("*.rs diff=rx\n", encoding="utf-8", newline="\n")
         run_git(d, ["config", "diff.rx.textconv", self.script("textconv")], "2025-01-01T00:00:00Z")
         run_git(d, ["config", "diff.external", self.script("external")], "2025-01-01T00:00:00Z")
         run_git(d, ["config", "diff.noprefix", "true"], "2025-01-01T00:00:00Z")
@@ -51,7 +51,7 @@ class RepoConfig(unittest.TestCase):
         cat = self.tmp / "catalog.json"
         cli("catalog", "--repo", d, "--path", "core", "--out", cat)
         listed = subprocess.run(["git", "-C", str(d), "ls-tree", "-r", "HEAD"], env=clean_env(), check=True,
-                                capture_output=True, text=True).stdout
+                                capture_output=True, encoding="utf-8").stdout
         for key, value in [("core.repositoryformatversion", "1"), ("extensions.partialClone", "o"),
                            ("remote.o.promisor", "true"), ("remote.o.url", str(self.tmp / "none")),
                            ("remote.o.uploadpack", self.script("uploadpack"))]:
@@ -111,7 +111,7 @@ class OptionLikeRevisions(unittest.TestCase):
         cat = json.loads(cli("catalog", "--repo", self.r.dir, "--path", "core").stdout)
         cat["fixes"][0]["parents"] = [f"--output={self.target}"]
         path = self.r.dir / "catalog.json"
-        path.write_text(json.dumps(cat), encoding="utf-8")
+        path.write_text(json.dumps(cat), encoding="utf-8", newline="\n")
         out = cli("szz", "--repo", self.r.dir, "--catalog", path, check=False)
         self.assertEqual(out.returncode, 1, out.stderr)
         self.assertFalse(self.target.exists())

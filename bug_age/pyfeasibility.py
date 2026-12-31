@@ -31,19 +31,19 @@ STEP_TIMEOUT = 1800
 
 def git(repo, *args):
     """Run git in `repo`; stripped stdout."""
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout.strip()
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, encoding="utf-8", check=True).stdout.strip()
 
 
 def hint(log):
     """The last informative line of a step log, without host paths, at most 200 characters."""
-    rows = [r.strip() for r in Path(log).read_text(errors="replace").splitlines()[1:] if r.strip()]
+    rows = [r.strip() for r in Path(log).read_text(errors="replace", encoding="utf-8").splitlines()[1:] if r.strip()]
     text = rows[-1] if rows else "no output"
     return text.replace(f"{ROOT}/", "").replace(str(Path.home()), "~")[:200]
 
 
 def totals(log):
     """(passed, failed) from pytest's summary line in a step log."""
-    text = Path(log).read_text(errors="replace")
+    text = Path(log).read_text(errors="replace", encoding="utf-8")
     count = lambda word: sum(int(n) for n in re.findall(rf"(\d+) {word}\b", text.splitlines()[-1] if text else ""))
     return count("passed"), count("failed") + count("errors?")
 
@@ -92,7 +92,7 @@ def main(argv=None):
     ap.add_argument("--samples", type=int, default=20)
     ap.add_argument("--time-travel", action="store_true")
     args = ap.parse_args(argv)
-    cfg = profiles.target(tomllib.loads(Path(args.config).read_text()))
+    cfg = profiles.target(tomllib.loads(Path(args.config).read_text(encoding="utf-8")))
     if cfg["profile"] != "python" or "import" not in cfg or "test" not in cfg:
         raise SystemExit("pyfeasibility needs profile = \"python\", import and test in the target config")
     repo, path = ROOT / cfg["work_dir"], cfg["crate_path"]
@@ -137,8 +137,8 @@ def main(argv=None):
         "counts": counts, "built_and_tested_share": round(share, 3), "verdict": verdict, "results": results,
     }
     body = json.dumps(report, indent=2, sort_keys=True)
-    (out / "report.json").write_text(body)
-    tool = lambda *c: subprocess.run(c, capture_output=True, text=True).stdout.strip().splitlines()[0]
+    (out / "report.json").write_text(body, encoding="utf-8", newline="\n")
+    tool = lambda *c: subprocess.run(c, capture_output=True, encoding="utf-8").stdout.strip().splitlines()[0]
     receipt = {
         "generated_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "command": "python3 -m bug_age.pyfeasibility --samples %d%s" % (n, " --time-travel" if args.time_travel else ""),
@@ -153,7 +153,7 @@ def main(argv=None):
         "totals": counts, "verdict": verdict,
         "outputs": {str((out / "report.json").relative_to(ROOT)): hashlib.sha256(body.encode()).hexdigest()},
     }
-    (out / "receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True))
+    (out / "receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True), encoding="utf-8", newline="\n")
     print(json.dumps({"counts": counts, "share": round(share, 3), "verdict": verdict}))
     return 0
 

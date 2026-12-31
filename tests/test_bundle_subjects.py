@@ -23,7 +23,7 @@ class LongRedactedSubject(unittest.TestCase):
         # A contributor whose name is shorter than "[redacted]", named at the end of a 99-character subject.
         subject = "Fix mul returning the sum " + "x" * (99 - 26 - len(" Al Bo")) + " Al Bo"
         self.assertEqual(len(subject), 99)
-        (repo / "pkg" / "calc.py").write_text("def mul(a, b):\n    return a * b\n")
+        (repo / "pkg" / "calc.py").write_text("def mul(a, b):\n    return a * b\n", encoding="utf-8", newline="\n")
         run_git(repo, ["add", "-A"], "2025-02-01T00:00:00Z")
         run_git(repo, ["commit", "-q", "--author", "Al Bo <al@example.invalid>", "-m", subject], "2025-02-01T00:00:00Z")
         (d / "res").mkdir()
@@ -31,7 +31,7 @@ class LongRedactedSubject(unittest.TestCase):
         cli("szz", "--repo", repo, "--catalog", d / "res" / "catalog.json", "--out", d / "res" / "szz.json")
         cli("bundle", "--repo", repo, "--results", d / "res", "--repo-url", "https://example.invalid/calc",
             "--out", d / "dist", "--spike", d / "no-spike")
-        b = json.loads((d / "dist" / "bundle.json").read_text())
+        b = json.loads((d / "dist" / "bundle.json").read_text(encoding="utf-8"))
         subjects = [c["subject"] for c in b["commits"].values()]
         fixed = next(s for s in subjects if s.startswith("Fix mul"))
         self.assertTrue(fixed.endswith("x"), fixed)          # the name is gone, no half placeholder is left

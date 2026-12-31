@@ -114,7 +114,7 @@ class Oracle(unittest.TestCase):
         allowed = re.compile(r"^\.(generator|schema_version|summary\.method_b\.(located|verdicts\.(located|boundary))"
                              r"|method_b\[\d+\]\.(search|verdict|reason|days_is_lower_bound))$")
         for name in ("tokenizers", "rust-sdk"):
-            old = subprocess.run(["git", "show", f"v1.0.2:dist/{name}/bundle.json"], cwd=ROOT, capture_output=True, text=True)
+            old = subprocess.run(["git", "show", f"v1.0.2:dist/{name}/bundle.json"], cwd=ROOT, capture_output=True, encoding="utf-8")
             if old.returncode != 0:
                 self.skipTest("tag v1.0.2 not fetched")
             new = json.loads((ROOT / "dist" / name / "bundle.json").read_text(encoding="utf-8"))

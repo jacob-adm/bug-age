@@ -361,7 +361,7 @@ def _overlay_listing(d):
     for dirpath, _, files in os.walk(d):
         for name in files:
             p = Path(dirpath) / name
-            out.append(f"{os.path.relpath(p, d)} sha256:{hashlib.sha256(p.read_bytes()).hexdigest()}")
+            out.append(f"{os.path.relpath(p, d).replace(os.sep, '/')} sha256:{hashlib.sha256(p.read_bytes()).hexdigest()}")
     return sorted(out)
 
 

@@ -9,7 +9,7 @@ Known approximation: yank state in the index is today's. Versions kept by the cu
 """
 from __future__ import annotations
 
-import datetime, json, subprocess, sys, tomllib, urllib.error, urllib.request
+import datetime, json, os, subprocess, sys, tomllib, urllib.error, urllib.request
 from pathlib import Path
 
 SPARSE = "https://index.crates.io"
@@ -40,8 +40,8 @@ def fetch_entries(name: str, cache: Path) -> list[dict]:
             else:
                 raise
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(body)
-    return [json.loads(l) for l in f.read_text().splitlines() if l.strip()]
+        f.write_text(body, encoding="utf-8", newline="\n")
+    return [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines() if l.strip()]
 
 
 def manifest_deps(tree: Path, manifest: Path, seen: set[Path]) -> set[str]:
@@ -50,7 +50,7 @@ def manifest_deps(tree: Path, manifest: Path, seen: set[Path]) -> set[str]:
     if manifest in seen or not manifest.is_file():
         return set()
     seen.add(manifest)
-    doc = tomllib.loads(manifest.read_text())
+    doc = tomllib.loads(manifest.read_text(encoding="utf-8"))
     tables = [doc.get(t, {}) for t in DEP_TABLES]
     tables += [doc.get("workspace", {}).get("dependencies", {})]
     for target in doc.get("target", {}).values():
@@ -90,13 +90,18 @@ def build_index(tree: Path, crate_dir: str, cutoff: str, cache: Path, out: Path)
         kept_versions += len(lines)
         f = out / index_path(name)
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text("".join(json.dumps(e, separators=(",", ":")) + "\n" for e in lines))
+        f.write_text("".join(json.dumps(e, separators=(",", ":")) + "\n" for e in lines), encoding="utf-8", newline="\n")
     crates = sum(1 for f in out.rglob("*") if f.is_file())
-    (out / "config.json").write_text(json.dumps({"dl": DL, "api": "https://crates.io"}))
+    (out / "config.json").write_text(json.dumps({"dl": DL, "api": "https://crates.io"}), encoding="utf-8", newline="\n")
     env = {"GIT_AUTHOR_NAME": "bug-age", "GIT_AUTHOR_EMAIL": "bug-age@invalid", "GIT_COMMITTER_NAME": "bug-age",
-           "GIT_COMMITTER_EMAIL": "bug-age@invalid", "GIT_CONFIG_GLOBAL": "/dev/null", "PATH": "/usr/bin:/bin"}
+           "GIT_COMMITTER_EMAIL": "bug-age@invalid", "GIT_CONFIG_GLOBAL": os.devnull, "PATH": "/usr/bin:/bin"}
+    program = "git"
+    if os.name == "nt":  # git is where it was installed; the current folder is never searched
+        env.update({k: os.environ[k] for k in ("PATH", "SYSTEMROOT") if k in os.environ})
+        found = [os.path.join(p.strip('"'), "git.exe") for p in env["PATH"].split(os.pathsep)]
+        program = next(p for p in found if os.path.isabs(p) and os.path.isfile(p))
     for cmd in (["init", "-q", "-b", "master"], ["add", "-A"], ["commit", "-q", "-m", f"index as of {cutoff}"]):
-        subprocess.run(["git", "-C", str(out), *cmd], check=True, env=env, capture_output=True)
+        subprocess.run([program, "-C", str(out), *cmd], check=True, env=env, capture_output=True)
     return {"cutoff": cutoff, "root_crates": len(roots), "crates": crates,
             "versions": kept_versions, "unyanked": unyanked}
 

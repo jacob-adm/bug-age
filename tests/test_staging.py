@@ -18,9 +18,9 @@ def repo_with_symlinked_tests(root, target):
     env = dict(clean_env(), GIT_AUTHOR_NAME="T", GIT_AUTHOR_EMAIL="t@e", GIT_COMMITTER_NAME="T", GIT_COMMITTER_EMAIL="t@e",
                GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
     git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "commit.gpgsign=false", *a], env=env, check=True,
-                                    capture_output=True, text=True).stdout.strip()
+                                    capture_output=True, encoding="utf-8").stdout.strip()
     git("init", "-q", "-b", "main")
-    (repo / "toy" / "src" / "lib.rs").write_text("fn mul(a,b){ a * b }\n")
+    (repo / "toy" / "src" / "lib.rs").write_text("fn mul(a,b){ a * b }\n", encoding="utf-8", newline="\n")
     os.symlink(target, repo / "toy" / "tests")
     git("add", "-A")
     git("commit", "-q", "-m", "tests is a symlink")
@@ -38,7 +38,7 @@ class Staging(unittest.TestCase):
         self.outside.mkdir()
         self.overlay = self.root / "overlay"
         (self.overlay / "tests").mkdir(parents=True)
-        (self.overlay / "tests" / "bugage_repro.rs").write_text("// regression test\n")
+        (self.overlay / "tests" / "bugage_repro.rs").write_text("// regression test\n", encoding="utf-8", newline="\n")
 
     def probe(self, repo, sha, path="toy"):
         """Probe one commit with the local runner and a trivial build and test."""
@@ -87,7 +87,7 @@ class DockerBoundary(unittest.TestCase):
         self.addCleanup(shutil.rmtree, root, True)
         overlay = root / "overlay"
         (overlay / "tests").mkdir(parents=True)
-        (overlay / "tests" / "bugage_repro.rs").write_text("// PLANTED-BY-OVERLAY\n")
+        (overlay / "tests" / "bugage_repro.rs").write_text("// PLANTED-BY-OVERLAY\n", encoding="utf-8", newline="\n")
 
         def probe(repo, sha, test):
             out = cli("probe", "--repo", repo, "--path", "toy", "--commits", sha, "--overlay", overlay, "--runner", "docker",
@@ -98,22 +98,22 @@ class DockerBoundary(unittest.TestCase):
         def planted(volume):
             ls = subprocess.run(["docker", "run", "--rm", "-v", f"{volume}:/v", "bug-age-spike:4", "sh", "-c",
                                  "find /v -maxdepth 3 -name 'PLANTED*' -o -maxdepth 3 -name bugage_repro.rs"],
-                                capture_output=True, text=True)
+                                capture_output=True, encoding="utf-8")
             return ls.stdout.split()
         self.addCleanup(lambda: subprocess.run(["sh", "-c", f"docker volume ls -q --filter name={ns} | xargs -r docker volume rm -f"],
                                                capture_output=True))
         linked, sha = repo_with_symlinked_tests(root / "a", "/cargo")
-        (linked / "toy" / "Cargo.lock").write_text("version = 3\n")
+        (linked / "toy" / "Cargo.lock").write_text("version = 3\n", encoding="utf-8", newline="\n")
         r = probe(linked, sha, "true")
         self.assertEqual(r["outcome"], "UNTESTABLE")
         self.assertIn("symlink", r["reason"])
         plain, sha2 = repo_with_symlinked_tests(root / "b", str(root / "elsewhere"))
         subprocess.run(["git", "-C", str(plain), "rm", "-q", "toy/tests"], env=clean_env(), check=True)
-        (plain / "toy" / "Cargo.toml").write_text('[package]\nname = "toy"\nversion = "0.1.0"\nedition = "2021"\n\n[workspace]\n')
+        (plain / "toy" / "Cargo.toml").write_text('[package]\nname = "toy"\nversion = "0.1.0"\nedition = "2021"\n\n[workspace]\n', encoding="utf-8", newline="\n")
         subprocess.run(["git", "-C", str(plain), "-c", "commit.gpgsign=false", "add", "-A"], env=clean_env(), check=True)
         subprocess.run(["git", "-C", str(plain), "-c", "commit.gpgsign=false", "-c", "user.name=T", "-c", "user.email=t@e",
                         "commit", "-q", "-m", "plain"], env=clean_env(), check=True)
-        head = subprocess.run(["git", "-C", str(plain), "rev-parse", "HEAD"], env=clean_env(), capture_output=True, text=True).stdout.strip()
+        head = subprocess.run(["git", "-C", str(plain), "rev-parse", "HEAD"], env=clean_env(), capture_output=True, encoding="utf-8").stdout.strip()
         r = probe(plain, head, "touch /cargo/PLANTED-BY-TEST /rustup/PLANTED-BY-TEST")
         self.assertEqual(r["outcome"], "FAIL", "the caches are read-only for test code")
         self.assertEqual(planted(f"bugage-cargo-{ns}"), [])

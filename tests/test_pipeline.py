@@ -33,21 +33,21 @@ class Pipeline(unittest.TestCase):
         shutil.copytree(ROOT / "spike" / "results", self.d / "spike" / "results")
         shutil.copytree(ROOT / "spike" / "results-timetravel", self.d / "spike" / "results-timetravel")
         (self.d / "targets").mkdir()
-        self.cfg = tomllib.loads((ROOT / "targets" / "tokenizers.toml").read_text())
+        self.cfg = tomllib.loads((ROOT / "targets" / "tokenizers.toml").read_text(encoding="utf-8"))
 
     def run_pipeline(self, *args, head=None, edit=None):
         """Run the pipeline (optionally re-pinned to `head`); return (exit code, stages by name, bundle)."""
-        text = (ROOT / "targets" / "tokenizers.toml").read_text()
+        text = (ROOT / "targets" / "tokenizers.toml").read_text(encoding="utf-8")
         if head:
             text = text.replace(self.cfg["head"], head)
         if edit:
             text = edit(text)
-        (self.d / "targets" / "tokenizers.toml").write_text(text)
+        (self.d / "targets" / "tokenizers.toml").write_text(text, encoding="utf-8", newline="\n")
         out = subprocess.run([sys.executable, "-m", "bug_age", "pipeline", "targets/tokenizers.toml", *args],
-                             cwd=self.d, env=dict(clean_env(), PYTHONPATH=str(ROOT)), capture_output=True, text=True)
-        stages = {s["stage"]: s for s in json.loads((self.d / "results" / "tokenizers" / "pipeline.json").read_text())["stages"]}
+                             cwd=self.d, env=dict(clean_env(), PYTHONPATH=str(ROOT)), capture_output=True, encoding="utf-8")
+        stages = {s["stage"]: s for s in json.loads((self.d / "results" / "tokenizers" / "pipeline.json").read_text(encoding="utf-8"))["stages"]}
         bundle_file = self.d / "dist" / "tokenizers" / "bundle.json"
-        return out.returncode, stages, json.loads(bundle_file.read_text()) if bundle_file.exists() else None
+        return out.returncode, stages, json.loads(bundle_file.read_text(encoding="utf-8")) if bundle_file.exists() else None
 
     def test_unchanged_inputs_reproduce_the_published_bundle(self):
         """At the pinned head every reused output is verified and the bundle equals the committed one."""
@@ -72,7 +72,7 @@ class Pipeline(unittest.TestCase):
     def test_repinned_head_never_reuses_outputs_of_the_old_head(self):
         """At another head the old feasibility reports are refused as stale and stay out of the bundle."""
         older = subprocess.run(["git", "-C", str(CLONE), "rev-parse", f"{self.cfg['head']}~50"], env=clean_env(),
-                               capture_output=True, text=True, check=True).stdout.strip()
+                               capture_output=True, encoding="utf-8", check=True).stdout.strip()
         code, stages, bundle = self.run_pipeline(head=older)
         self.assertNotEqual(code, 0)
         self.assertEqual(stages["feasibility (baseline)"]["status"], "FAILED")
@@ -94,18 +94,18 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(bundle["feasibility"], {"baseline": None, "time_travel": None})
         # An edited report no longer matches the hash its receipt recorded.
         report = self.d / "spike" / "results" / "report.json"
-        report.write_text(report.read_text().replace('"NO-GO"', '"GO"', 1))
+        report.write_text(report.read_text(encoding="utf-8").replace('"NO-GO"', '"GO"', 1), encoding="utf-8", newline="\n")
         _, stages, _ = self.run_pipeline()
         self.assertIn("does not match the hash recorded in its receipt", stages["feasibility (baseline)"]["reason"])
         # A sweep made with other settings, its receipt hash updated to match, is still stale.
         sweep_dir = self.d / "results" / "tokenizers" / "repros" / "c046da7679"
-        sweep = json.loads((sweep_dir / "sweep.json").read_text())
+        sweep = json.loads((sweep_dir / "sweep.json").read_text(encoding="utf-8"))
         sweep["repeats"] = 1
         text = json.dumps(sweep)
-        (sweep_dir / "sweep.json").write_text(text)
-        receipt = json.loads((sweep_dir / "sweep.json.receipt.json").read_text())
+        (sweep_dir / "sweep.json").write_text(text, encoding="utf-8", newline="\n")
+        receipt = json.loads((sweep_dir / "sweep.json.receipt.json").read_text(encoding="utf-8"))
         receipt["report_sha256"] = hashlib.sha256(text.encode()).hexdigest()
-        (sweep_dir / "sweep.json.receipt.json").write_text(json.dumps(receipt))
+        (sweep_dir / "sweep.json.receipt.json").write_text(json.dumps(receipt), encoding="utf-8", newline="\n")
         _, stages, bundle = self.run_pipeline()
         self.assertEqual(stages["Method B (repro sweeps)"]["status"], "FAILED")
         self.assertIn("made with repeats 1, this run would use 3", stages["Method B (repro sweeps)"]["reason"])

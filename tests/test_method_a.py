@@ -84,9 +84,9 @@ class Sha256(unittest.TestCase):
             bug = res["bugs"][0]
             self.assertEqual(len(bug["fix"]), 40 if fmt == "sha1" else 64)
             self.assertEqual(bug["nominees"][0]["sha"], r.intro, fmt)
-            (r.dir / "szz.json").write_text(json.dumps(res))
+            (r.dir / "szz.json").write_text(json.dumps(res), encoding="utf-8", newline="\n")
             b, _ = bundle.build(r.dir, r.dir, r.dir / "no-spike", "https://example.org/r", None)
-            self.assertEqual(schema.errors(b, json.loads((ROOT / "bug_age" / "data" / "bundle.schema.json").read_text())), [])
+            self.assertEqual(schema.errors(b, json.loads((ROOT / "bug_age" / "data" / "bundle.schema.json").read_text(encoding="utf-8"))), [])
             self.assertIn(r.fix, b["commits"])
             ids = {r.intro: "INTRO", r.fix: "FIX"}
             out[fmt] = json.loads(json.dumps(res["bugs"]).replace(r.intro, "INTRO").replace(r.fix, "FIX"))

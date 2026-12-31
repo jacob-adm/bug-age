@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, bundle, catalog, explorer, mcp, profiles, schema, szz
-from .git import require_full_history
+from .git import program, require_full_history
 from ._compat import dumps, get, lines, loads
 
 USAGE = """usage: bug-age [--version | --help]
@@ -110,7 +110,7 @@ def sha256(text):
 def tool_version(cmd, args):
     """First line a tool prints for its version, or "unavailable"."""
     try:
-        out = subprocess.run([cmd, *args], capture_output=True).stdout.decode("utf-8", "replace")
+        out = subprocess.run([program(cmd), *args], capture_output=True).stdout.decode("utf-8", "replace")
     except OSError:
         return "unavailable"
     first = lines(out)

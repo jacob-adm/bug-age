@@ -41,19 +41,19 @@ def run(cmd, cwd=None, env=None, timeout=1800, log=None):
     t0 = time.time()
     try:
         p = subprocess.run(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           text=True, timeout=timeout)
+                           encoding="utf-8", timeout=timeout)
         code, out = p.returncode, p.stdout
     except subprocess.TimeoutExpired as e:
         code, out = 124, f"TIMEOUT after {timeout}s\n{e.stdout or ''}{e.stderr or ''}"
     if log:
         log.parent.mkdir(parents=True, exist_ok=True)
-        log.write_text(f"$ {' '.join(cmd)}\n{out}")
+        log.write_text(f"$ {' '.join(cmd)}\n{out}", encoding="utf-8", newline="\n")
     return code, out, round(time.time() - t0, 1)
 
 
 def git(*args):
     """Run git in the target clone and return stripped stdout; raises on failure."""
-    return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True, check=True).stdout.strip()
+    return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, encoding="utf-8", check=True).stdout.strip()
 
 
 def toolchain_for(day: dt.date, rust_version: str | None) -> tuple[str, int]:
@@ -98,7 +98,7 @@ def fixture_urls(wt: Path) -> list[dict]:
     mk = wt / CRATE / "Makefile"
     if not mk.is_file():
         return []
-    urls = sorted(set(re.findall(r"https?://[^\s\"')]+", mk.read_text(errors="replace"))))
+    urls = sorted(set(re.findall(r"https?://[^\s\"')]+", mk.read_text(errors="replace", encoding="utf-8"))))
     res = []
     for u in urls:
         code, out, _ = run(["curl", "-sIL", "-o", "/dev/null", "-w", "%{http_code}", "-m", "20", u], timeout=40)
@@ -116,7 +116,7 @@ def stage_source(sha: str) -> None:
     from a host mount."""
     archive = subprocess.Popen(["git", "-C", str(REPO), "archive", "--format=tar", sha], stdout=subprocess.PIPE)
     untar = subprocess.run(["docker", "run", "-i", "--rm", "-v", f"{SRC_VOLUME}:/src", IMAGE,
-                            "tar", "-x", "-C", "/src"], stdin=archive.stdout, capture_output=True, text=True)
+                            "tar", "-x", "-C", "/src"], stdin=archive.stdout, capture_output=True, encoding="utf-8")
     archive.stdout.close()
     if archive.wait() != 0 or untar.returncode != 0:
         raise HarnessError(f"staging {sha} failed: {untar.stderr.strip()[-300:]}")
@@ -140,11 +140,11 @@ def stage_time_travel_index(sha: str, wt: Path) -> dict:
                            env={**os.environ, "COPYFILE_DISABLE": "1"})
     untar = subprocess.run(["docker", "run", "-i", "--rm", "-v", f"{INDEX_VOLUME}:/index", IMAGE, "sh", "-c",
                             f"rm -rf /index/{sha[:12]} && mkdir -p /index/{sha[:12]} && tar -x -C /index/{sha[:12]}"],
-                           stdin=tar.stdout, capture_output=True, text=True)
+                           stdin=tar.stdout, capture_output=True, encoding="utf-8")
     tar.stdout.close()
     cfg = f'[source.crates-io]\nreplace-with = "tt"\n[source.tt]\nregistry = "file:///index/{sha[:12]}"\n'
     wrote = subprocess.run(["docker", "run", "--rm", "-v", f"{SRC_VOLUME}:/src", IMAGE, "sh", "-c",
-                            f"mkdir -p /src/.cargo && printf '{cfg}' > /src/.cargo/config"], capture_output=True, text=True)
+                            f"mkdir -p /src/.cargo && printf '{cfg}' > /src/.cargo/config"], capture_output=True, encoding="utf-8")
     if tar.wait() != 0 or untar.returncode != 0 or wrote.returncode != 0:
         raise HarnessError(f"time-travel staging for {sha} failed: {untar.stderr[-300:]}{wrote.stderr[-300:]}")
     return stats
@@ -159,7 +159,7 @@ def probe(sha: str, idx: int) -> dict:
     stage_source(sha)
     crate = wt / CRATE
     day = dt.date.fromisoformat(git("show", "-s", "--format=%cs", sha))
-    manifest = (crate / "Cargo.toml").read_text(errors="replace")
+    manifest = (crate / "Cargo.toml").read_text(errors="replace", encoding="utf-8")
     rv = re.search(r'^rust-version\s*=\s*"([^"]+)"', manifest, re.M)
     ed = re.search(r'^edition\s*=\s*"([^"]+)"', manifest, re.M)
     lic = re.search(r'^license\s*=\s*"([^"]+)"', manifest, re.M)
@@ -169,10 +169,10 @@ def probe(sha: str, idx: int) -> dict:
         "edition": ed.group(1) if ed else "2015", "rust_version_field": rv.group(1) if rv else None,
         "license": lic.group(1) if lic else None,
         "lockfile_committed": (crate / "Cargo.lock").is_file() or (wt / "Cargo.lock").is_file(),
-        "pinned_toolchain_file": (crate / "rust-toolchain").read_text().strip() if (crate / "rust-toolchain").is_file() else None,
+        "pinned_toolchain_file": (crate / "rust-toolchain").read_text(encoding="utf-8").strip() if (crate / "rust-toolchain").is_file() else None,
         "toolchain": tc,
         "fixture_dependent_test_files": sum(
-            1 for f in (crate / "tests").glob("*.rs") if "data/" in f.read_text(errors="replace")
+            1 for f in (crate / "tests").glob("*.rs") if "data/" in f.read_text(errors="replace", encoding="utf-8")
         ) if (crate / "tests").is_dir() else 0,
         "fixture_urls": fixture_urls(wt), "steps": {},
     }
@@ -227,7 +227,7 @@ def main() -> int:
     if args.config:
         import tomllib
         from .profiles import target
-        cfg = target(tomllib.loads(Path(args.config).read_text()))
+        cfg = target(tomllib.loads(Path(args.config).read_text(encoding="utf-8")))
         REPO_URL, CRATE, REPO = cfg["repo_url"], cfg["crate_path"], ROOT / cfg["work_dir"]
         spike_dir, logs = ROOT / cfg["spike_dir"], WORK / f"logs-{cfg['name']}"
         OUT, LOGS, TICKET = spike_dir / "results", logs, cfg.get("ticket", TICKET)
@@ -251,7 +251,7 @@ def main() -> int:
         print(f"[{len(results) + 1}/{len(picks)}] {r['sha'][:10]} {r['date']} {r['toolchain']:<28} {r['status']}: {r['reason']}",
               flush=True)
         results.append(r)
-        (OUT / "partial.json").write_text(json.dumps(sanitize(results), indent=2))
+        (OUT / "partial.json").write_text(json.dumps(sanitize(results), indent=2), encoding="utf-8", newline="\n")
     run(["git", "-C", str(REPO), "worktree", "remove", "--force", str(SCRATCH / "wt")])
     return write_outputs(results, head, len(history), n)
 
@@ -262,16 +262,16 @@ REASON_PREFIX = {"NOT_TESTED": ("fetch", "dependency fetch/resolution failed: ")
 
 def reclassify() -> int:
     """Re-derive hints from saved step logs; statuses, exits and test counts are untouched."""
-    rep = json.loads((OUT / "report.json").read_text())
+    rep = json.loads((OUT / "report.json").read_text(encoding="utf-8"))
     for r in rep["results"]:
         for name, st in r["steps"].items():
             if st["exit"] != 0:
-                log = (LOGS / r["sha"][:12] / f"{name}.log").read_text(errors="replace")
+                log = (LOGS / r["sha"][:12] / f"{name}.log").read_text(errors="replace", encoding="utf-8")
                 st["hint"] = hint(log.split("\n", 1)[1])  # line 1 is the "$ docker run ..." header
         step, prefix = REASON_PREFIX.get(r["status"], (None, ""))
         if step and r["steps"].get(step, {}).get("exit", 0) != 0:
             r["reason"] = prefix + r["steps"][step]["hint"]
-    n = int(json.loads((OUT / "receipt.json").read_text())["command"].split("--samples ")[1].split()[0])
+    n = int(json.loads((OUT / "receipt.json").read_text(encoding="utf-8"))["command"].split("--samples ")[1].split()[0])
     return write_outputs(rep["results"], rep["subject"]["head"],
                          rep["subject"]["first_parent_commits_touching_crate"], n, reclassified=True)
 
@@ -314,9 +314,9 @@ def write_outputs(results, head, history_len, n, reclassified=False) -> int:
         "results": results,
     }
     body = json.dumps(report, indent=2, sort_keys=True)
-    (OUT / "report.json").write_text(body)
+    (OUT / "report.json").write_text(body, encoding="utf-8", newline="\n")
     (OUT / "partial.json").unlink(missing_ok=True)
-    tool = lambda *c: subprocess.run(c, capture_output=True, text=True).stdout.strip().splitlines()[0]
+    tool = lambda *c: subprocess.run(c, capture_output=True, encoding="utf-8").stdout.strip().splitlines()[0]
     receipt = {
         "ticket": TICKET, "generated_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "command": "python3 -m bug_age.feasibility --samples %d%s" % (n, " --time-travel" if TIME_TRAVEL else ""),
@@ -332,7 +332,7 @@ def write_outputs(results, head, history_len, n, reclassified=False) -> int:
         "totals": counts, "verdict": verdict,
         "outputs": {str((OUT / "report.json").relative_to(ROOT)): hashlib.sha256(body.encode()).hexdigest()},
     }
-    (OUT / "receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True))
+    (OUT / "receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True), encoding="utf-8", newline="\n")
     print(json.dumps({"counts": counts, "share": round(share, 3), "verdict": verdict}))
     return 0
 

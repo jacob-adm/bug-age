@@ -24,7 +24,7 @@ The explorer's overview for the [tokenizers example run](https://github.com/jaco
 - Python 3.11 or later, standard library only.
 - git.
 - Docker, only for the feasibility check and Method B.
-- Linux or macOS, both tested in CI.
+- Linux, macOS or Windows, all tested in CI. Method B's Docker runner has not been tried on Windows.
 - It measures Rust crates and Python projects.
 
 ## Install
