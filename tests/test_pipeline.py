@@ -14,6 +14,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from bug_age import __version__
 from helpers import ROOT, clean_env
 
 CLONE = ROOT / "work" / "tokenizers"
@@ -57,8 +58,11 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(stages["Method B (repro sweeps)"]["status"], "REUSED")
         # A fresh clone (CI) can carry newer contributors, so the bytes are compared on the recording clone only.
         if os.environ.get("BUG_AGE_FRESH_CLONES") != "1":
-            self.assertEqual((self.d / "dist" / "tokenizers" / "bundle.json").read_bytes(),
-                             (ROOT / "dist" / "tokenizers" / "bundle.json").read_bytes())
+            # The committed bundle names the version that made it; only that may differ.
+            made, rebuilt = ((root / "dist" / "tokenizers" / "bundle.json").read_bytes() for root in (ROOT, self.d))
+            label = b'"generator":"%s"' % json.loads(made)["generator"].encode()
+            self.assertEqual(made.count(label), 1)
+            self.assertEqual(rebuilt, made.replace(label, b'"generator":"bug-age %s"' % __version__.encode()))
 
     def test_skipped_feasibility_adds_no_data(self):
         """--skip-feasibility: NOT TESTED in the stage report and no feasibility data in the bundle."""
